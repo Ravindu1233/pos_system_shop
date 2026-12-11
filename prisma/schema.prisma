@@ -1,0 +1,218 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  EMPLOYEE
+}
+
+enum OrderStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum MovementType {
+  INITIAL
+  ORDER_APPROVED
+  ORDER_CANCELLED
+  ADJUST_IN
+  ADJUST_OUT
+}
+
+enum DiscountType {
+  PERCENT
+  FIXED
+}
+
+enum DiscountScope {
+  ORDER
+  ITEM
+  CATEGORY
+}
+
+enum OfferType {
+  BUY_X_GET_Y
+  BUNDLE_PRICE
+}
+
+// ---------- Tenant root ----------
+model Shop {
+  id           String   @id @default(cuid())
+  name         String
+  isActive     Boolean  @default(true)
+  orderCounter Int      @default(0) // per-shop order numbers
+  createdAt    DateTime @default(now())
+
+  users      User[]
+  categories Category[]
+  items      Item[]
+  orders     Order[]
+  movements  StockMovement[]
+  discounts  Discount[]
+  offers     Offer[]
+}
+
+// Owners and employees are both Users
+model User {
+  id           String   @id @default(cuid())
+  shopId       String
+  name         String
+  email        String   @unique
+  phone        String?
+  passwordHash String
+  role         Role     @default(EMPLOYEE)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  shop      Shop            @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  orders    Order[]
+  movements StockMovement[]
+
+  @@index([shopId])
+}
+
+model Category {
+  id     String @id @default(cuid())
+  shopId String
+  name   String
+
+  shop  Shop   @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  items Item[]
+
+  @@unique([shopId, name])
+}
+
+// Money is stored as integers (cents). Rs. 150.00 = 15000
+model Item {
+  id           String   @id @default(cuid())
+  shopId       String
+  categoryId   String?
+  name         String
+  sku          String
+  price        Int
+  costPrice    Int      @default(0)
+  stock        Int      @default(0)
+  reorderLevel Int      @default(5)
+  unit         String   @default("pcs")
+  imageUrl     String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  shop       Shop            @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  category   Category?       @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  orderItems OrderItem[]
+  movements  StockMovement[]
+
+  @@unique([shopId, sku])
+  @@index([shopId])
+}
+
+model Order {
+  id             String      @id @default(cuid())
+  shopId         String
+  orderNo        Int
+  status         OrderStatus @default(PENDING)
+  customerName   String
+  customerPhone  String?
+  subtotal       Int
+  discountAmount Int         @default(0)
+  total          Int
+  discountId     String?
+  offerId        String?
+  rejectReason   String?
+  createdById    String
+  decidedAt      DateTime?
+  createdAt      DateTime    @default(now())
+
+  shop      Shop            @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  createdBy User            @relation(fields: [createdById], references: [id])
+  discount  Discount?       @relation(fields: [discountId], references: [id], onDelete: SetNull)
+  offer     Offer?          @relation(fields: [offerId], references: [id], onDelete: SetNull)
+  items     OrderItem[]
+  movements StockMovement[]
+
+  @@unique([shopId, orderNo])
+  @@index([shopId, status])
+  @@index([shopId, createdAt])
+}
+
+// Prices are copied at order time so old orders never change
+model OrderItem {
+  id        String @id @default(cuid())
+  orderId   String
+  itemId    String
+  name      String
+  unitPrice Int
+  costPrice Int
+  quantity  Int
+  lineTotal Int
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  item  Item  @relation(fields: [itemId], references: [id])
+}
+
+model StockMovement {
+  id        String       @id @default(cuid())
+  shopId    String
+  itemId    String
+  type      MovementType
+  quantity  Int // signed: + adds stock, - removes stock
+  reason    String?
+  orderId   String?
+  userId    String?
+  createdAt DateTime     @default(now())
+
+  shop  Shop   @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  item  Item   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  order Order? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  user  User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([shopId, itemId])
+}
+
+model Discount {
+  id             String        @id @default(cuid())
+  shopId         String
+  name           String
+  type           DiscountType
+  value          Int // percent (e.g. 10) or fixed amount in cents
+  scope          DiscountScope @default(ORDER)
+  targetIds      String[] // item ids or category ids, depending on scope
+  minOrderAmount Int           @default(0)
+  startsAt       DateTime
+  endsAt         DateTime
+  isActive       Boolean       @default(true)
+
+  shop   Shop    @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  orders Order[]
+
+  @@index([shopId])
+}
+
+model Offer {
+  id          String    @id @default(cuid())
+  shopId      String
+  name        String
+  type        OfferType
+  buyQty      Int? // BUY_X_GET_Y: buy this many
+  freeQty     Int? // BUY_X_GET_Y: get this many free
+  bundlePrice Int? // BUNDLE_PRICE: total price in cents
+  itemIds     String[]
+  startsAt    DateTime
+  endsAt      DateTime
+  isActive    Boolean   @default(true)
+
+  shop   Shop    @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  orders Order[]
+
+  @@index([shopId])
+}
