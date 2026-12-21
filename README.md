@@ -1,36 +1,44 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Storefront POS
 
-## Getting Started
+A multi-shop point-of-sale and inventory application for general retail businesses, including clothing, book, and coffee shops. Owners manage products, categories, cashiers, discounts, and offers. Cashiers complete sales immediately, and the server records payment and stock changes together in a database transaction.
 
-First, run the development server:
+## Local development
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+1. Install dependencies with `npm install`.
+2. Copy `.env.example` to `.env` and adjust `DATABASE_URL` if needed.
+3. Start PostgreSQL with `docker compose up -d db`.
+4. Generate the Prisma client with `npm run db:generate`.
+5. Apply local database migrations with `npm run db:migrate`.
+6. Start Next.js with `npm run dev`.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Create a shop and its initial owner with `npm run create-shop -- --name "Example Shop" --owner "Shop Owner" --email owner@example.com --password "ChangeThisPassword"`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+For a deployed environment, set `DATABASE_URL`, run `npm run db:migrate:deploy`, and use `npm run build` and `npm start` to serve the production build. Never commit `.env` or real credentials.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Project organization
 
-## Learn More
+- `src/app`: Next.js routes and shared layouts.
+- `src/features`: business areas such as sales, inventory, and staff.
+- `src/lib/db`: server-only database access.
+- `prisma`: database schema and versioned migrations.
+- `scripts`: operational commands such as creating the first shop.
 
-To learn more about Next.js, take a look at the following resources:
+## Current features
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- Shop-scoped sign-in for owners and employees.
+- Dashboard, reports, order history, and order details backed by PostgreSQL.
+- Product and category management, stock adjustments, and item movement history.
+- Immediate checkout with cash, card, bank transfer, mobile payment, and other payment methods. Cash checkout records tender and change.
+- Product, category, and whole-order discounts, plus buy/get and bundle offers.
+- Employee account management, profile updates, password changes, and shop settings.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+The application uses server-side authorization and validates shop ownership for database changes. Currency is locked after shop records that depend on it have been created. Image uploads are not configured yet; product images can use an existing image URL.
 
-## Deploy on Vercel
+## Useful commands
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `npm run dev`: start the local development server.
+- `npm run lint`: check source files with ESLint.
+- `npm run build`: create a production build.
+- `npm run db:generate`: generate the Prisma client.
+- `npm run db:migrate`: apply migrations in local development.
+- `npm run db:migrate:deploy`: apply committed migrations in a deployed environment.

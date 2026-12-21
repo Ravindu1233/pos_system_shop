@@ -1,0 +1,3 @@
+ALTER TABLE "Payment"
+    ADD COLUMN "receivedAmount" INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN "changeAmount" INTEGER NOT NULL DEFAULT 0;
