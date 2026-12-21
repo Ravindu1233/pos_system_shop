@@ -124,6 +124,7 @@ model Item {
   categoryId   String?
   name         String
   sku          String
+  barcode      String?
   price        Int
   costPrice    Int      @default(0)
   stock        Int      @default(0)
@@ -140,6 +141,7 @@ model Item {
   movements  StockMovement[]
 
   @@unique([shopId, sku])
+  @@unique([shopId, barcode])
   @@index([shopId])
 }
 

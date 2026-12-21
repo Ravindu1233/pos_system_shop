@@ -9,6 +9,7 @@ import { prisma } from "@/lib/db/prisma";
 const itemSchema = z.object({
   name: z.string().trim().min(2).max(120),
   sku: z.string().trim().min(1).max(40),
+  barcode: z.string().trim().max(80),
   price: z.string().trim().min(1),
   costPrice: z.string().trim(),
   stock: z.coerce.number().int().min(0).max(1_000_000),
@@ -47,6 +48,7 @@ export async function createItem(
   const parsed = itemSchema.safeParse({
     name: formData.get("name"),
     sku: formData.get("sku"),
+    barcode: formData.get("barcode") ?? "",
     price: formData.get("price"),
     costPrice: formData.get("costPrice") || "0",
     stock: formData.get("stock"),
@@ -79,6 +81,7 @@ export async function createItem(
           categoryId: parsed.data.categoryId || null,
           name: parsed.data.name,
           sku: parsed.data.sku,
+          barcode: parsed.data.barcode || null,
           price,
           costPrice,
           stock: parsed.data.stock,
@@ -103,7 +106,8 @@ export async function createItem(
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      return { error: "That SKU is already used in this shop." };
+      const target = error.meta?.target;
+      return { error: Array.isArray(target) && target.includes("barcode") ? "That barcode is already used in this shop." : "That SKU is already used in this shop." };
     }
     if (error instanceof Error && error.message === "INVALID_CATEGORY") {
       return { error: "Choose a category from this shop." };
@@ -113,6 +117,7 @@ export async function createItem(
 
   revalidatePath("/inventory");
   revalidatePath("/");
+  revalidatePath("/orders/new");
   return { success: "Product added." };
 }
 
@@ -150,6 +155,7 @@ export async function updateItem(
   const parsed = itemSchema.safeParse({
     name: formData.get("name"),
     sku: formData.get("sku"),
+    barcode: formData.get("barcode") ?? "",
     price: formData.get("price"),
     costPrice: formData.get("costPrice") || "0",
     stock: 0,
@@ -179,6 +185,7 @@ export async function updateItem(
           categoryId: parsed.data.categoryId || null,
           name: parsed.data.name,
           sku: parsed.data.sku,
+          barcode: parsed.data.barcode || null,
           price,
           costPrice,
           reorderLevel: parsed.data.reorderLevel,
@@ -187,7 +194,10 @@ export async function updateItem(
       });
     });
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return { error: "That SKU is already used in this shop." };
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      const target = error.meta?.target;
+      return { error: Array.isArray(target) && target.includes("barcode") ? "That barcode is already used in this shop." : "That SKU is already used in this shop." };
+    }
     if (error instanceof Error && error.message === "INVALID_CATEGORY") return { error: "Choose a category from this shop." };
     if (error instanceof Error && error.message === "ITEM_NOT_FOUND") return { error: "This product is no longer available." };
     throw error;
@@ -195,6 +205,7 @@ export async function updateItem(
 
   revalidatePath("/inventory");
   revalidatePath("/");
+  revalidatePath("/orders/new");
   return { success: "Product updated." };
 }
 

@@ -10,6 +10,7 @@ type InventoryItem = {
   id: string;
   name: string;
   sku: string;
+  barcode: string | null;
   price: number;
   costPrice: number;
   stock: number;
@@ -64,7 +65,7 @@ export function InventoryBrowser({
     const query = search.trim().toLocaleLowerCase();
     return items
       .filter((item) => categoryFilter === "all" || item.category?.id === categoryFilter)
-      .filter((item) => !query || item.name.toLocaleLowerCase().includes(query) || item.sku.toLocaleLowerCase().includes(query))
+      .filter((item) => !query || item.name.toLocaleLowerCase().includes(query) || item.sku.toLocaleLowerCase().includes(query) || item.barcode?.toLocaleLowerCase().includes(query))
       .sort((a, b) => {
         if (sort === "stock-asc") return a.stock - b.stock || a.name.localeCompare(b.name);
         if (sort === "stock-desc") return b.stock - a.stock || a.name.localeCompare(b.name);
@@ -125,6 +126,7 @@ function ItemEditor({ item, categories, currencyCode, onClose }: { item: Invento
     <label className="inventory-field">Item name<input className="inventory-control" name="name" required minLength={2} maxLength={120} defaultValue={item.name} /></label>
     <label className="inventory-field">Category<select className="inventory-control" name="categoryId" defaultValue={item.category?.id ?? ""}><option value="">Uncategorized</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
     <label className="inventory-field">SKU<input className="inventory-control" name="sku" required maxLength={40} defaultValue={item.sku} /></label>
+    <label className="inventory-field">Barcode <small>(optional)</small><input className="inventory-control" name="barcode" maxLength={80} defaultValue={item.barcode ?? ""} placeholder="Scan or enter barcode" /></label>
     <label className="inventory-field">Selling price ({currencyCode})<input className="inventory-control" name="price" required inputMode="decimal" defaultValue={major(item.price)} /></label>
     <label className="inventory-field">Cost price ({currencyCode})<input className="inventory-control" name="costPrice" inputMode="decimal" defaultValue={major(item.costPrice)} /></label>
     <label className="inventory-field">Reorder level<input className="inventory-control" name="reorderLevel" type="number" min="0" step="1" defaultValue={item.reorderLevel} required /></label>

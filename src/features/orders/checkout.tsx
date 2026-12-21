@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useActionState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useActionState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { completeSale } from "./actions";
@@ -10,6 +10,7 @@ type CheckoutItem = {
   id: string;
   name: string;
   sku: string;
+  barcode: string | null;
   price: number;
   stock: number;
   unit: string;
@@ -20,6 +21,37 @@ type Category = { id: string; name: string };
 type CartLine = { itemId: string; quantity: number };
 type CheckoutDiscount = { id: string; name: string; type: "PERCENT" | "FIXED"; value: number; scope: "ORDER" | "ITEM" | "CATEGORY"; targetIds: string[]; minOrderAmount: number };
 type CheckoutOffer = { id: string; name: string; type: "BUY_X_GET_Y" | "BUNDLE_PRICE"; buyQty: number | null; freeQty: number | null; bundlePrice: number | null; itemIds: string[] };
+
+function BarcodeScanner({ onDetected, onClose }: { onDetected: (barcode: string) => void; onClose: () => void }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const stopRef = useRef<(() => void) | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    let stop: (() => void) | null = null;
+    async function start() {
+      try {
+        const { BrowserMultiFormatReader } = await import("@zxing/browser");
+        const reader = new BrowserMultiFormatReader();
+        const controls = await reader.decodeFromVideoDevice(undefined, videoRef.current ?? undefined, (result) => {
+          if (result) {
+            controlsStop();
+            onDetected(result.getText());
+          }
+        });
+        stop = () => controls.stop();
+        if (cancelled) stop(); else stopRef.current = stop;
+      } catch {
+        if (!cancelled) setError("Camera could not start. Allow camera access and try again, or close this window to add items manually.");
+      }
+    }
+    function controlsStop() { stop?.(); stopRef.current?.(); }
+    void start();
+    return () => { cancelled = true; stop?.(); stopRef.current?.(); stopRef.current = null; };
+  }, [onDetected]);
+  return <div className="dialog-backdrop scanner-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="inventory-dialog barcode-scanner-dialog" role="dialog" aria-modal="true" aria-labelledby="barcode-scanner-title"><header className="inventory-dialog-header"><button type="button" className="dialog-close" onClick={onClose} aria-label="Close scanner">×</button><h2 id="barcode-scanner-title">Scan product barcode</h2><p>Point your phone camera at a product barcode.</p></header><div className="barcode-scanner-preview"><video ref={videoRef} muted playsInline autoPlay aria-label="Barcode camera preview" />{error && <p className="field-error" role="alert">{error}</p>}</div><footer className="inventory-dialog-footer"><button type="button" className="button-outline" onClick={onClose}>Enter items manually</button></footer></section></div>;
+}
+
 function discountMatchesLine(discount: CheckoutDiscount, itemId: string, categoryId: string | undefined) {
   return discount.scope === "ORDER" || (discount.scope === "ITEM" ? discount.targetIds.includes(itemId) : Boolean(categoryId && discount.targetIds.includes(categoryId)));
 }
@@ -54,6 +86,8 @@ export function Checkout({ items, categories, discounts, offers, currencyCode }:
   const [received, setReceived] = useState("");
   const [discountId, setDiscountId] = useState("");
   const [offerId, setOfferId] = useState("");
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scanMessage, setScanMessage] = useState("");
 
   const cart = useMemo(() => lines.flatMap((line) => {
     const item = items.find((candidate) => candidate.id === line.itemId);
@@ -99,6 +133,23 @@ export function Checkout({ items, categories, discounts, offers, currencyCode }:
     );
   }
 
+  const handleScan = useCallback((barcode: string) => {
+    const item = items.find((candidate) => candidate.barcode === barcode);
+    if (!item) {
+      setScanMessage(`No product matches barcode ${barcode}. Add its barcode in Inventory first.`);
+    } else {
+      const current = lines.find((line) => line.itemId === item.id)?.quantity ?? 0;
+      if (current >= item.stock) setScanMessage(`${item.name} has no more stock available.`);
+      else {
+        setLines((previous) => previous.some((line) => line.itemId === item.id)
+          ? previous.map((line) => line.itemId === item.id ? { ...line, quantity: line.quantity + 1 } : line)
+          : [...previous, { itemId: item.id, quantity: 1 }]);
+        setScanMessage(`${item.name} added to the sale.`);
+      }
+    }
+    setScannerOpen(false);
+  }, [items, lines]);
+
   if (state?.success) {
     return <section className="sale-complete panel" role="status"><span className="sale-complete-icon"><Icon name="check" /></span><p className="eyebrow">PAYMENT COMPLETE</p><h1>Sale #{state.success.orderNo} completed</h1><p>The sale and stock changes have been saved.</p>{state.success.change > 0 && <p className="change-due">Change due <strong>{formatMoney(state.success.change, currencyCode)}</strong></p>}<button className="button-primary" onClick={() => window.location.reload()}>Start another sale</button><Link className="button-outline" href="/">Back to dashboard</Link></section>;
   }
@@ -108,7 +159,7 @@ export function Checkout({ items, categories, discounts, offers, currencyCode }:
     <form action={action} className="order-create-grid">
       <div className="order-create-main">
         <section className="order-customer-section"><h2><span>1</span>Customer details</h2><div className="order-customer-fields"><label className="inventory-field">Customer name<input className="inventory-control" name="customerName" value={customerName} onChange={(event) => setCustomerName(event.target.value)} maxLength={120} required /></label><label className="inventory-field">Phone number <small>(optional)</small><input className="inventory-control" name="customerPhone" type="tel" maxLength={32} placeholder="Phone number" /></label></div></section>
-        <section className="order-catalogue"><h2><span>2</span>Add items</h2><label className="inventory-search"><Icon name="search" /><span className="sr-only">Search items for sale</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search items or SKU..." /></label><div className="category-chips" aria-label="Filter products"><button type="button" className={categoryId === "all" ? "active" : ""} onClick={() => setCategoryId("all")}>All items</button>{categories.map((category) => <button type="button" key={category.id} className={categoryId === category.id ? "active" : ""} onClick={() => setCategoryId(category.id)}>{category.name}</button>)}</div>
+        <section className="order-catalogue"><div className="checkout-catalogue-heading"><h2><span>2</span>Add items</h2><button type="button" className="button-outline barcode-scan-button" onClick={() => { setScanMessage(""); setScannerOpen(true); }}>Scan barcode</button></div>{scanMessage && <p className={scanMessage.startsWith("No product") || scanMessage.includes("no more stock") ? "field-error scan-message" : "field-success scan-message"} role="status">{scanMessage}</p>}<label className="inventory-search"><Icon name="search" /><span className="sr-only">Search items for sale</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search items or SKU..." /></label><div className="category-chips" aria-label="Filter products"><button type="button" className={categoryId === "all" ? "active" : ""} onClick={() => setCategoryId("all")}>All items</button>{categories.map((category) => <button type="button" key={category.id} className={categoryId === category.id ? "active" : ""} onClick={() => setCategoryId(category.id)}>{category.name}</button>)}</div>
           <div className="order-item-picker">{visibleItems.length ? visibleItems.map((item) => { const quantity = lines.find((line) => line.itemId === item.id)?.quantity ?? 0; return <article className={`order-picker-row ${quantity ? "selected" : ""}`} key={item.id}><div className="order-picker-intro"><span className="item-image">{item.imageUrl ? <Image src={item.imageUrl} alt="" width={50} height={50} unoptimized /> : <Icon name="package" />}</span><div><h3>{item.name}</h3><p>{item.sku} · {item.stock} {item.unit} available</p><strong>{formatMoney(item.price, currencyCode)}</strong></div>{quantity > 0 && <span className="selected-check"><Icon name="check" /></span>}</div><div className="order-picker-controls"><span className={item.stock === 0 ? "out-of-stock" : "text-muted-foreground"}>{item.stock === 0 ? "Out of stock" : item.category?.name ?? "Uncategorized"}</span><QuantityStepper name={item.name} quantity={quantity} maximum={item.stock} onChange={(value) => setQuantity(item, value)} /></div></article>; }) : <div className="inventory-empty"><div className="empty-state"><Icon name="package" /><strong>No matching items</strong><p>Try another search or category.</p></div></div>}</div>
         </section>
       </div>
@@ -127,6 +178,7 @@ export function Checkout({ items, categories, discounts, offers, currencyCode }:
         <div className="order-submit-area"><button className="button-primary order-submit" type="submit" disabled={pending || cart.length === 0}><Icon name="check" />{pending ? "Completing sale…" : "Complete sale"}</button></div>
       </section>
     </form>
+    {scannerOpen && <BarcodeScanner onDetected={handleScan} onClose={() => setScannerOpen(false)} />}
   </div>;
 }
 
