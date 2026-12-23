@@ -14,7 +14,7 @@ const currencies = [
   ["MXN", "Mexican Peso"], ["CHF", "Swiss Franc"], ["SEK", "Swedish Krona"], ["NOK", "Norwegian Krone"],
 ].map(([code, name]) => ({ code, name }));
 
-type Settings = { name: string; currencyCode: string; canChangeCurrency: boolean; productCount: number; orderCount: number; owner: boolean; userName: string; email: string; role: "OWNER" | "EMPLOYEE" };
+type Settings = { name: string; currencyCode: string; taxEnabled: boolean; taxRateBps: number; canChangeCurrency: boolean; productCount: number; orderCount: number; owner: boolean; userName: string; email: string; role: "OWNER" | "EMPLOYEE" };
 
 export function SettingsManager({ settings }: { settings: Settings }) {
   const [state, action, pending] = useActionState(updateShopSettings, null);
@@ -29,6 +29,8 @@ export function SettingsManager({ settings }: { settings: Settings }) {
       <form className="settings-form" action={action}>
         <label className="inventory-field">Shop name<input className="inventory-control" name="name" defaultValue={settings.name} minLength={2} maxLength={100} required readOnly={!settings.owner} /></label>
         <label className="inventory-field">Shop currency{settings.owner && settings.canChangeCurrency ? <select className="inventory-control" name="currencyCode" defaultValue={settings.currencyCode}>{!currency && <option value={settings.currencyCode}>{settings.currencyCode}</option>}{currencies.map((entry) => <option key={entry.code} value={entry.code}>{entry.code} — {entry.name}</option>)}</select> : <><input className="inventory-control" value={`${settings.currencyCode} — ${currencyName}`} readOnly /><input type="hidden" name="currencyCode" value={settings.currencyCode} /></>}</label>
+        <label className="inventory-field">Sales tax rate (%)<input className="inventory-control" type="number" name="taxRate" min="0" max="100" step="0.01" defaultValue={(settings.taxRateBps / 100).toFixed(2)} readOnly={!settings.owner} /></label>
+        <label className="settings-tax-toggle"><input type="checkbox" name="taxEnabled" value="true" defaultChecked={settings.taxEnabled} disabled={!settings.owner} /> Apply this tax rate to new sales</label>
         {settings.owner && !settings.canChangeCurrency && <p className="settings-currency-note">Currency is locked because this shop already has products or sales. Existing prices and records must keep their original currency.</p>}
         {!settings.owner && <p className="settings-currency-note">Only the shop owner can change these settings.</p>}
         {settings.owner && <>{state?.error && <p className="field-error" role="alert">{state.error}</p>}{state?.success && <p className="field-success" role="status">{state.success}</p>}<button className="button-primary" type="submit" disabled={pending}>{pending ? "Saving…" : "Save settings"}</button></>}

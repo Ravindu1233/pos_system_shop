@@ -9,10 +9,11 @@ import { prisma } from "@/lib/db/prisma";
 const checkoutInput = z.object({
   customerName: z.string().trim().min(1).max(120),
   customerPhone: z.string().trim().max(32),
-  paymentMethod: z.nativeEnum(PaymentMethod),
+  paymentMethod: z.enum([PaymentMethod.CASH, PaymentMethod.CARD, PaymentMethod.BANK_TRANSFER]),
   receivedAmount: z.string().trim(),
   discountId: z.string(),
   offerId: z.string(),
+  freeItemId: z.string(),
 });
 
 const cartLineInput = z.array(z.object({
@@ -43,6 +44,7 @@ export async function completeSale(_previousState: CheckoutState, formData: Form
     receivedAmount: formData.get("receivedAmount") ?? "",
     discountId: formData.get("discountId") ?? "",
     offerId: formData.get("offerId") ?? "",
+    freeItemId: formData.get("freeItemId") ?? "",
   });
   if (!parsed.success) return { error: "Check the customer and payment details." };
 
@@ -67,7 +69,7 @@ export async function completeSale(_previousState: CheckoutState, formData: Form
 
   try {
     const result = await prisma.$transaction(async (tx) => {
-      const shop = await tx.shop.findFirst({ where: { id: user.shopId, isActive: true }, select: { id: true } });
+      const shop = await tx.shop.findFirst({ where: { id: user.shopId, isActive: true }, select: { id: true, taxEnabled: true, taxRateBps: true } });
       if (!shop) throw new CheckoutError("This shop is not active.");
 
       const items = await tx.item.findMany({
@@ -89,9 +91,12 @@ export async function completeSale(_previousState: CheckoutState, formData: Form
       const subtotal = lines.reduce((sum, line) => sum + line.lineTotal, 0);
       if (!Number.isSafeInteger(subtotal) || subtotal <= 0) throw new CheckoutError("The sale total is invalid.");
       let discountAmount = 0;
+      let offerDiscountAmount = 0;
+      const offerDiscountByItem = new Map<string, number>();
+      let discountConfig: { type: "PERCENT" | "FIXED"; value: number } | null = null;
+      let eligibleItemIds = new Set<string>();
       let discountId: string | null = null;
       let offerId: string | null = null;
-      if (parsed.data.discountId && parsed.data.offerId) throw new CheckoutError("Choose either a discount or an offer.");
       if (parsed.data.discountId) {
         const discount = await tx.discount.findFirst({
           where: {
@@ -110,9 +115,8 @@ export async function completeSale(_previousState: CheckoutState, formData: Form
         );
         const eligibleSubtotal = eligibleLines.reduce((sum, line) => sum + line.lineTotal, 0);
         if (!eligibleSubtotal) throw new CheckoutError("This discount does not apply to products in the cart.");
-        discountAmount = discount.type === "PERCENT"
-          ? Math.round(eligibleSubtotal * discount.value / 100)
-          : Math.min(eligibleSubtotal, discount.value);
+        eligibleItemIds = new Set(eligibleLines.map((line) => line.item.id));
+        discountConfig = { type: discount.type, value: discount.value };
         discountId = discount.id;
       }
       if (parsed.data.offerId) {
@@ -129,23 +133,40 @@ export async function completeSale(_previousState: CheckoutState, formData: Form
           const cycle = buyQty + freeQty;
           const remainder = cycle > 0 ? totalQty % cycle : 0;
           const freeCount = buyQty > 0 && freeQty > 0 ? Math.floor(totalQty / cycle) * freeQty + Math.min(freeQty, Math.max(0, remainder - buyQty)) : 0;
-          let remaining = freeCount;
-          for (const line of [...offerItems].sort((a, b) => a.item.price - b.item.price)) {
-            const freeOnLine = Math.min(remaining, line.quantity);
-            discountAmount += freeOnLine * line.item.price;
-            remaining -= freeOnLine;
-          }
+          const freeLine = offerItems.find((line) => line.item.id === parsed.data.freeItemId);
+          if (!freeLine || freeLine.quantity < freeCount) throw new CheckoutError("Choose an eligible product with enough quantity to mark free.");
+          offerDiscountAmount = freeCount * freeLine.item.price;
+          offerDiscountByItem.set(freeLine.item.id, offerDiscountAmount);
         } else {
           const bundleItems = await tx.item.findMany({ where: { id: { in: offer.itemIds }, shopId: user.shopId, isActive: true }, select: { id: true, price: true } });
           if (bundleItems.length !== offer.itemIds.length) throw new CheckoutError("A product in this offer is no longer available.");
           const bundleCount = offer.itemIds.length ? Math.min(...offer.itemIds.map((id) => offerItems.find((line) => line.item.id === id)?.quantity ?? 0)) : 0;
           const regularBundle = bundleItems.reduce((sum, item) => sum + item.price, 0);
-          discountAmount = Math.max(0, regularBundle - (offer.bundlePrice ?? 0)) * bundleCount;
+          offerDiscountAmount = Math.max(0, regularBundle - (offer.bundlePrice ?? 0)) * bundleCount;
+          if (offerDiscountAmount > 0) {
+            let remaining = offerDiscountAmount;
+            const weighted = [...offerItems].sort((a, b) => b.lineTotal - a.lineTotal);
+            const offerSubtotal = offerItems.reduce((sum, line) => sum + line.lineTotal, 0);
+            for (const [index, line] of weighted.entries()) {
+              const allocated = index === weighted.length - 1 ? remaining : Math.min(remaining, Math.floor(offerDiscountAmount * line.lineTotal / offerSubtotal));
+              offerDiscountByItem.set(line.item.id, allocated);
+              remaining -= allocated;
+            }
+          }
         }
-        if (discountAmount <= 0) throw new CheckoutError("Add enough qualifying products to use this offer.");
+        if (offerDiscountAmount <= 0) throw new CheckoutError("Add enough qualifying products to use this offer.");
         offerId = offer.id;
       }
-      const total = subtotal - discountAmount;
+      if (discountConfig) {
+        const eligibleAfterOffer = lines.filter((line) => eligibleItemIds.has(line.item.id)).reduce((sum, line) => sum + Math.max(0, line.lineTotal - (offerDiscountByItem.get(line.item.id) ?? 0)), 0);
+        discountAmount = discountConfig.type === "PERCENT"
+          ? Math.round(eligibleAfterOffer * discountConfig.value / 100)
+          : Math.min(eligibleAfterOffer, discountConfig.value);
+      }
+      const taxableSubtotal = Math.max(0, subtotal - offerDiscountAmount - discountAmount);
+      const taxRateBps = shop.taxEnabled ? shop.taxRateBps : 0;
+      const taxAmount = Math.round(taxableSubtotal * taxRateBps / 10_000);
+      const total = taxableSubtotal + taxAmount;
       if (parsed.data.paymentMethod === "CASH" && (tendered === null || tendered < total)) {
         throw new CheckoutError("Cash received must cover the sale total.");
       }
@@ -175,6 +196,9 @@ export async function completeSale(_previousState: CheckoutState, formData: Form
           customerPhone: parsed.data.customerPhone || null,
           subtotal,
           discountAmount,
+          offerDiscountAmount,
+          taxAmount,
+          taxRateBps,
           discountId,
           offerId,
           total,

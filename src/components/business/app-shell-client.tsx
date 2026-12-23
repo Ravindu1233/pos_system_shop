@@ -43,7 +43,7 @@ const extraNav = [
   { href: "/offers", label: "Offers", icon: "offers" },
 ];
 
-export function AppShellClient({ children, user, year, orderCreate = false, pendingOrders }: { children: ReactNode; user: WorkspaceUser; year: number; orderCreate?: boolean; pendingOrders: number }) {
+export function AppShellClient({ children, user, year, orderCreate = false }: { children: ReactNode; user: WorkspaceUser; year: number; orderCreate?: boolean }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const { theme, toggleTheme } = useTheme();
@@ -57,7 +57,7 @@ export function AppShellClient({ children, user, year, orderCreate = false, pend
         <Link href="/" className="brand"><span className="brand-mark"><Icon name="reports" /></span><span className="brand-word">Business<br />Manager</span></Link>
         <div className="workspace"><span className="workspace-avatar">BM</span><div><strong>{user.shopName}</strong><small>Business workspace</small></div><Icon name="chevron" /></div>
         <div className="nav-label">WORKSPACE</div>
-        <nav aria-label="Main navigation">{mainNav.map((item) => <Link key={item.href} href={item.href} className={`side-link ${active(item.href) ? "active" : ""}`}><Icon name={item.icon} /><span>{item.label}</span>{item.href === "/orders" && <small>{pendingOrders}</small>}</Link>)}</nav>
+        <nav aria-label="Main navigation">{mainNav.map((item) => <Link key={item.href} href={item.href} className={`side-link ${active(item.href) ? "active" : ""}`}><Icon name={item.icon} /><span>{item.label}</span></Link>)}</nav>
         <div className="nav-label management-label">MANAGEMENT</div>
         <nav aria-label="Management navigation">{extraNav.filter((item) => item.href !== "/employees" || user.role === "OWNER").map((item) => <Link key={item.href} href={item.href} className={`side-link ${active(item.href) ? "active" : ""}`}><Icon name={item.icon} /><span>{item.label}</span></Link>)}</nav>
         <div className="sidebar-footer">

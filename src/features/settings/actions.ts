@@ -12,10 +12,12 @@ export type SettingsState = { error?: string; success?: string } | null;
 export async function updateShopSettings(_state: SettingsState, formData: FormData): Promise<SettingsState> {
   const user = await requireUser();
   if (user.role !== "OWNER") return { error: "Only the shop owner can update shop settings." };
-  const parsed = z.object({ name: z.string().trim().min(2).max(100), currencyCode: z.string().trim().toUpperCase().length(3) }).safeParse({
-    name: formData.get("name"), currencyCode: formData.get("currencyCode"),
+  const parsed = z.object({ name: z.string().trim().min(2).max(100), currencyCode: z.string().trim().toUpperCase().length(3), taxRate: z.string(), taxEnabled: z.enum(["true", "false"]) }).safeParse({
+    name: formData.get("name"), currencyCode: formData.get("currencyCode"), taxRate: formData.get("taxRate") ?? "0", taxEnabled: formData.get("taxEnabled") === "true" ? "true" : "false",
   });
   if (!parsed.success) return { error: "Enter a shop name and a valid 3-letter currency code." };
+  const rate = Number(parsed.data.taxRate);
+  if (!Number.isFinite(rate) || rate < 0 || rate > 100 || Math.round(rate * 100) !== rate * 100) return { error: "Enter a tax rate from 0 to 100 with up to 2 decimal places." };
   try {
     new Intl.NumberFormat("en", { style: "currency", currency: parsed.data.currencyCode });
   } catch {
@@ -35,7 +37,7 @@ export async function updateShopSettings(_state: SettingsState, formData: FormDa
         ]);
         if (items || orders || discounts || offers) throw new Error("Currency cannot be changed after products, sales, discounts, or offers have been added.");
       }
-      await tx.shop.update({ where: { id: user.shopId }, data: { name: parsed.data.name, currencyCode: parsed.data.currencyCode } });
+      await tx.shop.update({ where: { id: user.shopId }, data: { name: parsed.data.name, currencyCode: parsed.data.currencyCode, taxEnabled: parsed.data.taxEnabled === "true", taxRateBps: Math.round(rate * 100) } });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   } catch (error) {
     if (error instanceof Error && error.message.includes("Currency cannot be changed")) return { error: error.message };

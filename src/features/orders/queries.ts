@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { User } from "@prisma/client";
+import { OrderStatus } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 
 type Actor = Pick<User, "id" | "shopId" | "role">;
@@ -9,7 +10,7 @@ export async function getOrdersForUser(user: Actor) {
   return prisma.order.findMany({
     where: {
       shopId: user.shopId,
-      ...(user.role === "EMPLOYEE" ? { createdById: user.id } : {}),
+      status: { in: [OrderStatus.COMPLETED, OrderStatus.CANCELLED, OrderStatus.VOIDED] },
     },
     orderBy: { createdAt: "desc" },
     take: 200,
@@ -31,7 +32,6 @@ export async function getOrderForUser(user: Actor, orderId: string) {
     where: {
       id: orderId,
       shopId: user.shopId,
-      ...(user.role === "EMPLOYEE" ? { createdById: user.id } : {}),
     },
     include: {
       createdBy: { select: { name: true } },
@@ -39,6 +39,7 @@ export async function getOrderForUser(user: Actor, orderId: string) {
       offer: { select: { name: true } },
       items: { orderBy: { name: "asc" } },
       payments: { orderBy: { createdAt: "asc" } },
+      returns: { orderBy: { createdAt: "asc" }, include: { user: { select: { name: true } }, items: { include: { orderItem: { select: { name: true } } } } } },
     },
   });
 }

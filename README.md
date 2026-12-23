@@ -28,7 +28,11 @@ For a deployed environment, set `DATABASE_URL`, run `npm run db:migrate:deploy`,
 - Shop-scoped sign-in for owners and employees.
 - Dashboard, reports, order history, and order details backed by PostgreSQL.
 - Product and category management, stock adjustments, and item movement history.
-- Immediate checkout with cash, card, bank transfer, mobile payment, and other payment methods. Cash checkout records tender and change.
+- Immediate checkout with one selected method per sale: cash, credit card, or bank transfer. Cash checkout records tender and change.
+- Optional shop-wide tax, applied after offers and discounts to new sales.
+- One recorded payment method per sale: cash, credit card, or bank transfer.
+- Partial returns with cash refunds, optional restocking of sellable items, and a separate full sale cancellation action.
+- On-screen receipts and browser printing.
 - Optional mobile barcode scanning at checkout. Owners can add a unique barcode to a product; cashiers can scan it or continue adding products manually.
 - Product, category, and whole-order discounts, plus buy/get and bundle offers.
 - Employee account management, profile updates, password changes, and shop settings.

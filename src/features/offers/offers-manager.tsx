@@ -7,7 +7,7 @@ import { createOffer, deleteOffer, duplicateOffer, setOfferActive } from "./acti
 type Product = { id: string; name: string; sku: string; price: number };
 type Offer = { id: string; name: string; type: "BUY_X_GET_Y" | "BUNDLE_PRICE"; buyQty: number | null; freeQty: number | null; bundlePrice: number | null; itemIds: string[]; startsAt: Date; endsAt: Date; isActive: boolean; availability: "active" | "inactive" | "scheduled" | "expired" };
 function money(amount: number, currency: string) { const digits = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2; return new Intl.NumberFormat("en-LK", { style: "currency", currency }).format(amount / 10 ** digits); }
-function dateInput(date: Date) { return new Date(date).toISOString().slice(0, 10); }
+function dateInput(date: Date) { return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Colombo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(date)); }
 
 function OfferForm({ products, currencyCode, offer, onCancel }: { products: Product[]; currencyCode: string; offer?: Offer; onCancel: () => void }) {
   const [state, action, pending] = useActionState(createOffer, null);

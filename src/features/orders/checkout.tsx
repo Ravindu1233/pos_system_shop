@@ -76,7 +76,7 @@ function formatMoney(amount: number, currencyCode: string) {
   return new Intl.NumberFormat("en-LK", { style: "currency", currency: currencyCode }).format(amount / 10 ** digits);
 }
 
-export function Checkout({ items, categories, discounts, offers, currencyCode }: { items: CheckoutItem[]; categories: Category[]; discounts: CheckoutDiscount[]; offers: CheckoutOffer[]; currencyCode: string }) {
+export function Checkout({ items, categories, discounts, offers, currencyCode, taxEnabled, taxRateBps }: { items: CheckoutItem[]; categories: Category[]; discounts: CheckoutDiscount[]; offers: CheckoutOffer[]; currencyCode: string; taxEnabled: boolean; taxRateBps: number }) {
   const [state, action, pending] = useActionState<CheckoutState, FormData>(completeSale, null);
   const [search, setSearch] = useState("");
   const [categoryId, setCategoryId] = useState("all");
@@ -86,6 +86,7 @@ export function Checkout({ items, categories, discounts, offers, currencyCode }:
   const [received, setReceived] = useState("");
   const [discountId, setDiscountId] = useState("");
   const [offerId, setOfferId] = useState("");
+  const [freeItemId, setFreeItemId] = useState("");
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scanMessage, setScanMessage] = useState("");
 
@@ -109,15 +110,23 @@ export function Checkout({ items, categories, discounts, offers, currencyCode }:
     const cycle = (selectedOffer.buyQty ?? 0) + (selectedOffer.freeQty ?? 0);
     const remainder = cycle ? quantity % cycle : 0;
     const freeCount = cycle ? Math.floor(quantity / cycle) * (selectedOffer.freeQty ?? 0) + Math.min(selectedOffer.freeQty ?? 0, Math.max(0, remainder - (selectedOffer.buyQty ?? 0))) : 0;
-    let remaining = freeCount;
-    for (const line of [...included].sort((a, b) => a.item.price - b.item.price)) { const free = Math.min(remaining, line.quantity); offerSavings += free * line.item.price; remaining -= free; }
+    const freeLine = included.find((line) => line.itemId === freeItemId);
+    if (freeLine && freeLine.quantity >= freeCount) offerSavings = freeCount * freeLine.item.price;
   } else if (selectedOffer?.type === "BUNDLE_PRICE" && selectedOffer.itemIds.length) {
     const count = Math.min(...selectedOffer.itemIds.map((id) => cart.find((line) => line.itemId === id)?.quantity ?? 0));
     const regular = selectedOffer.itemIds.reduce((sum, id) => sum + (items.find((item) => item.id === id)?.price ?? 0), 0);
     offerSavings = Math.max(0, regular - (selectedOffer.bundlePrice ?? 0)) * count;
   }
-  const discountAmount = selectedDiscount ? selectedDiscount.type === "PERCENT" ? Math.round(eligibleDiscountSubtotal * selectedDiscount.value / 100) : Math.min(eligibleDiscountSubtotal, selectedDiscount.value) : offerSavings;
-  const total = subtotal - discountAmount;
+  const freeLine = cart.find((line) => line.itemId === freeItemId);
+  const eligibleOfferSavings = selectedOffer?.type === "BUY_X_GET_Y"
+    ? freeLine && (!selectedDiscount || discountMatchesLine(selectedDiscount, freeLine.itemId, freeLine.item.category?.id)) ? offerSavings : 0
+    : selectedOffer?.type === "BUNDLE_PRICE" && selectedOffer.itemIds.length
+      ? Math.round(offerSavings * cart.filter((line) => selectedOffer.itemIds.includes(line.itemId) && (!selectedDiscount || discountMatchesLine(selectedDiscount, line.itemId, line.item.category?.id))).reduce((sum, line) => sum + line.lineTotal, 0) / Math.max(1, cart.filter((line) => selectedOffer.itemIds.includes(line.itemId)).reduce((sum, line) => sum + line.lineTotal, 0)))
+      : 0;
+  const discountBase = Math.max(0, eligibleDiscountSubtotal - eligibleOfferSavings);
+  const discountAmount = selectedDiscount ? selectedDiscount.type === "PERCENT" ? Math.round(discountBase * selectedDiscount.value / 100) : Math.min(discountBase, selectedDiscount.value) : 0;
+  const taxAmount = taxEnabled ? Math.round((subtotal - offerSavings - discountAmount) * taxRateBps / 10000) : 0;
+  const total = subtotal - offerSavings - discountAmount + taxAmount;
   const visibleItems = items.filter((item) =>
     (categoryId === "all" || item.category?.id === categoryId) &&
     `${item.name} ${item.sku}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
@@ -165,15 +174,16 @@ export function Checkout({ items, categories, discounts, offers, currencyCode }:
       </div>
       <section className="order-cart-section"><h2><span>3</span>Sale summary<small>{cart.length} {cart.length === 1 ? "item" : "items"}</small></h2>
         {cart.length ? <div className="order-cart-lines">{cart.map((line) => <div className="order-cart-line" key={line.itemId}><div className="order-cart-line-top"><strong>{line.item.name}</strong><button type="button" className="cart-remove" aria-label={`Remove ${line.item.name}`} onClick={() => setQuantity(line.item, 0)}><Icon name="trash" /></button></div><p>{formatMoney(line.item.price, currencyCode)} each</p><div className="order-cart-line-bottom"><QuantityStepper name={`${line.item.name} in cart`} quantity={line.quantity} maximum={line.item.stock} onChange={(value) => setQuantity(line.item, value)} /><strong>{formatMoney(line.lineTotal, currencyCode)}</strong></div></div>)}</div> : <div className="order-cart-empty"><Icon name="bag" /><p>Your cart is empty</p></div>}
-        <div className="inventory-field order-discount"><label htmlFor="order-discount">Discount</label><select id="order-discount" className="inventory-control" value={discountId} onChange={(event) => { setDiscountId(event.target.value); if (event.target.value) setOfferId(""); }}><option value="">No discount</option>{discounts.map((discount) => <option key={discount.id} value={discount.id} disabled={subtotal < discount.minOrderAmount || (discount.scope !== "ORDER" && !cart.some((line) => discount.scope === "ITEM" ? discount.targetIds.includes(line.itemId) : Boolean(line.item.category?.id && discount.targetIds.includes(line.item.category.id))))}>{discount.name} — {discount.type === "PERCENT" ? `${discount.value}% off` : `${formatMoney(discount.value, currencyCode)} off`}{discount.scope !== "ORDER" ? ` · ${discount.scope === "ITEM" ? "selected products" : "category"}` : ""}{discount.minOrderAmount ? ` · minimum ${formatMoney(discount.minOrderAmount, currencyCode)}` : ""}</option>)}</select></div>
-        <div className="inventory-field order-discount"><label htmlFor="order-offer">Offer</label><select id="order-offer" className="inventory-control" value={offerId} onChange={(event) => { setOfferId(event.target.value); if (event.target.value) setDiscountId(""); }}><option value="">No offer</option>{offers.map((offer) => <option key={offer.id} value={offer.id} disabled={!offerQualifies(offer)}>{offer.name} — {offer.type === "BUY_X_GET_Y" ? `Buy ${offer.buyQty}, get ${offer.freeQty} free` : `Bundle ${formatMoney(offer.bundlePrice ?? 0, currencyCode)}`}{!offerQualifies(offer) ? " · add qualifying products" : ""}</option>)}</select></div>
-        <div className="inventory-field order-discount"><label htmlFor="payment-method">Payment method</label><select id="payment-method" name="paymentMethod" className="inventory-control" value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}><option value="CASH">Cash</option><option value="CARD">Card</option><option value="BANK_TRANSFER">Bank transfer</option><option value="MOBILE_PAYMENT">Mobile payment</option><option value="OTHER">Other</option></select></div>
+        <div className="inventory-field order-discount"><label htmlFor="order-discount">Discount</label><select id="order-discount" className="inventory-control" value={discountId} onChange={(event) => setDiscountId(event.target.value)}><option value="">No discount</option>{discounts.map((discount) => <option key={discount.id} value={discount.id} disabled={subtotal < discount.minOrderAmount || (discount.scope !== "ORDER" && !cart.some((line) => discount.scope === "ITEM" ? discount.targetIds.includes(line.itemId) : Boolean(line.item.category?.id && discount.targetIds.includes(line.item.category.id))))}>{discount.name} — {discount.type === "PERCENT" ? `${discount.value}% off` : `${formatMoney(discount.value, currencyCode)} off`}{discount.scope !== "ORDER" ? ` · ${discount.scope === "ITEM" ? "selected products" : "category"}` : ""}{discount.minOrderAmount ? ` · minimum ${formatMoney(discount.minOrderAmount, currencyCode)}` : ""}</option>)}</select></div>
+        <div className="inventory-field order-discount"><label htmlFor="order-offer">Offer</label><select id="order-offer" className="inventory-control" value={offerId} onChange={(event) => setOfferId(event.target.value)}><option value="">No offer</option>{offers.map((offer) => <option key={offer.id} value={offer.id} disabled={!offerQualifies(offer)}>{offer.name} — {offer.type === "BUY_X_GET_Y" ? `Buy ${offer.buyQty}, get ${offer.freeQty} free` : `Bundle ${formatMoney(offer.bundlePrice ?? 0, currencyCode)}`}{!offerQualifies(offer) ? " · add qualifying products" : ""}</option>)}</select></div>
+        {selectedOffer?.type === "BUY_X_GET_Y" && <div className="inventory-field order-discount"><label htmlFor="free-item">Choose free item</label><select id="free-item" className="inventory-control" value={freeItemId} onChange={(event) => setFreeItemId(event.target.value)}><option value="">Select eligible item</option>{cart.filter((line) => selectedOffer.itemIds.includes(line.itemId)).map((line) => <option key={line.itemId} value={line.itemId}>{line.item.name} ({line.quantity} in cart)</option>)}</select></div>}
+        <div className="inventory-field order-discount"><label htmlFor="payment-method">Payment method</label><select id="payment-method" name="paymentMethod" className="inventory-control" value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}><option value="CASH">Cash</option><option value="CARD">Credit card</option><option value="BANK_TRANSFER">Bank transfer</option></select></div>
         {paymentMethod === "CASH" && <div className="inventory-field cash-received"><label htmlFor="amount-received">Cash received ({currencyCode})</label><input id="amount-received" className="inventory-control" name="receivedAmount" inputMode="decimal" value={received} onChange={(event) => setReceived(event.target.value)} placeholder={formatMoney(total, currencyCode)} required /></div>}
         {paymentMethod !== "CASH" && <input type="hidden" name="receivedAmount" value="" />}
         <input type="hidden" name="lines" value={JSON.stringify(lines)} />
         <input type="hidden" name="discountId" value={selectedDiscount?.id ?? ""} />
-        <input type="hidden" name="offerId" value={selectedOffer && offerSavings > 0 ? selectedOffer.id : ""} />
-        <dl className="order-totals"><div><dt>Subtotal</dt><dd>{formatMoney(subtotal, currencyCode)}</dd></div>{discountAmount > 0 && <div><dt>{selectedDiscount?.name ?? selectedOffer?.name}</dt><dd>− {formatMoney(discountAmount, currencyCode)}</dd></div>}<div className="order-total-final"><dt>Total</dt><dd>{formatMoney(total, currencyCode)}</dd></div></dl>
+        <input type="hidden" name="offerId" value={selectedOffer && offerSavings > 0 ? selectedOffer.id : ""} /><input type="hidden" name="freeItemId" value={freeItemId} />
+        <dl className="order-totals"><div><dt>Subtotal</dt><dd>{formatMoney(subtotal, currencyCode)}</dd></div>{offerSavings > 0 && <div><dt>{selectedOffer?.name}</dt><dd>- {formatMoney(offerSavings, currencyCode)}</dd></div>}{discountAmount > 0 && <div><dt>{selectedDiscount?.name}</dt><dd>- {formatMoney(discountAmount, currencyCode)}</dd></div>}{taxEnabled && <div><dt>Tax ({(taxRateBps / 100).toFixed(2)}%)</dt><dd>{formatMoney(taxAmount, currencyCode)}</dd></div>}<div className="order-total-final"><dt>Total</dt><dd>{formatMoney(total, currencyCode)}</dd></div></dl>
         {state?.error && <p className="field-error form-error" role="alert">{state.error}</p>}
         <div className="order-submit-area"><button className="button-primary order-submit" type="submit" disabled={pending || cart.length === 0}><Icon name="check" />{pending ? "Completing sale…" : "Complete sale"}</button></div>
       </section>

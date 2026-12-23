@@ -11,7 +11,7 @@ export default async function OrdersPage() {
 
   return (
     <AppShell user={{ name: user.name, role: user.role, shopName: user.shop.name }} year={new Date().getFullYear()}>
-      <OrdersBrowser orders={orders} currencyCode={user.shop.currencyCode} owner={user.role === "OWNER"} />
+      <OrdersBrowser orders={orders} currencyCode={user.shop.currencyCode} />
     </AppShell>
   );
 }

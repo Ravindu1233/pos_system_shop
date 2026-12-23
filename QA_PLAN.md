@@ -12,7 +12,8 @@ The project has Next.js pages and server actions, but no `src/app/api` route han
 |---|---|---|
 | Authentication and sessions | `/login`; `src/app/login/actions.ts`; `src/lib/auth/session.ts` | Email/password login, shop/user active checks, database-backed 14-day session, logout. Login applies to both owner and employee. |
 | Dashboard | `/` | 7/30-day KPIs, sales chart, statuses, recent orders and low-stock alerts. Employees see their own sales and pending orders; owners see shop-wide order figures. |
-| Checkout / orders | `/orders`, `/orders/new`, `/orders/[orderId]`; `src/features/orders/*` | Browse orders, create cart, select customer and payment method, optionally apply one discount or offer, complete sale immediately, record payment/tender/change, decrement stock and write movement records transactionally. Employees' order listing/detail scope is limited to their own orders. Optional barcode scan is present in checkout UI. |
+| Checkout / orders | `/orders`, `/orders/new`, `/orders/[orderId]`; `src/features/orders/*` | Browse shop sales, create cart, select customer and payment method, optionally combine one discount and offer (offer first), complete sale immediately, record payment/tender/change, decrement stock and write movement records transactionally. Optional barcode scan is present in checkout UI. |
+| Tax, returns and receipts | Order checkout/details, settings and `src/features/orders/return-*` | Optional shop tax is applied after offer and discount; sale supports cash, credit card or bank transfer. Employees and owners can record partial cash refunds, mark returned quantities sellable for restocking, cancel an untouched completed sale, view the on-screen receipt and print it with browser printing. |
 | Inventory and stock | `/inventory`, `/inventory/[itemId]`; `src/features/inventory/*` | Browse/filter/sort active products, inspect movement history, owner creates/edits/archives products and makes reasoned stock-in/out adjustments. Employees can browse; owner controls are enforced in actions. Product URL images are supported; uploads are not configured. |
 | Categories | `/categories`; inventory category controls | Owner creates, renames and removes categories (removal prevented while active products are assigned); employees can view. |
 | Discounts | `/discounts`; `src/features/discounts/*` | Owner creates/edits/duplicates/deletes/activates fixed or percent order/item/category discounts with dates and minimum order amount. Checkout validates shop, active dates, scope and eligibility. Employees can view/use eligible discounts. |
@@ -27,17 +28,15 @@ The project has Next.js pages and server actions, but no `src/app/api` route han
 ### Roles actually present
 
 - **OWNER:** shop-wide reporting and management of products, categories, stock, discounts, offers, employees and shop settings; can sell.
-- **EMPLOYEE:** can sell, view inventory/catalogue, use configured discounts/offers, view own order history/details, dashboard and own-sales reports, and manage own profile/password. No finer-grained permission roles exist.
+- **EMPLOYEE:** can sell, view inventory/catalogue, use configured discounts/offers, view all shop sales and reports, process returns/refunds and cancel sales, and manage own profile/password. No finer-grained permission roles exist.
 
 ### POS capabilities not found in current code
 
-- Returns, exchanges, partial refunds, refund payment processing or a return reason/workflow.
-- Tax/VAT/GST configuration or tax calculation; no tax fields in orders/payment schema.
-- Receipt generation/printing, emailed/SMS receipts or payment gateway integration. Payment methods are recorded selections, not external processor integrations.
+- Exchanges, emailed/SMS receipts and payment gateway integration are not implemented. Payment methods are recorded selections, not external processor integrations.
 - Split tender: schema permits multiple payments, but checkout writes exactly one payment per sale.
 - Saved/parked carts, suspended sales or checkout recovery across refresh; cart is client-side until submission.
 - Customer directory/loyalty, purchase orders/suppliers, multi-location stock, cash drawer/reconciliation, offline mode, audit export, image upload, or backup/restore tooling.
-- Web shop creation/onboarding: provisioning exists only as a local CLI command.
+- Public web shop creation/onboarding: the owner will provision shops directly through SQL.
 
 ## Test cases
 
@@ -70,8 +69,8 @@ Type describes the recommended first execution style. Automate stable calculatio
 | MONEY-01 | Money | Rounding and currency fractions | Test half-minor-unit boundaries and currencies with 0, 2 and 3 fraction digits across product, discount, bundle and display | Documented rounding is consistent between UI and server; no floating-point drift | Critical | automated |
 | MONEY-02 | Money | Payment amount and change invariants | Test tender below/equal/above total; noncash submitted tender; zero/huge total | Cash must cover total and change = received-total; noncash amount = total and change = 0 | Critical | automated |
 | MONEY-03 | Money | Reports reconcile to orders | Compare dashboard/reports totals, counts, units, product revenue and profit against fixture orders and payments | Totals match included statuses, dates, role scope and discount allocation rules | High | automated |
-| ORD-01 | Orders | Search/filter/list/detail consistency | Inspect completed and legacy pending/approved/rejected/cancelled orders, then open detail | List and detail agree; tenant and cashier scope hold; payment and line snapshots display correctly | High | automated |
-| ORD-02 | Returns/refunds | Refund or return attempt | Search UI/routes/actions and try to initiate full/partial return | Confirmed feature gap is communicated; no unsupported stock/payment reversal is implied | High | manual |
+| ORD-01 | Orders | Search/filter/list/detail consistency | Inspect completed and legacy pending/approved/rejected/cancelled orders, then open detail as both roles | List and detail agree; tenant scope holds; both roles can view shop sales; payment and line snapshots display correctly | High | automated |
+| ORD-02 | Returns/refunds | Full/partial cash refund and stock disposition | Return one or more quantities; vary sellable checkbox; repeat a return beyond original quantity | Cash refund is capped to remaining value; only sellable quantities restock; history and movement rows match | Critical | automated |
 | REPORT-01 | Reports | Date ranges and timezone | Query single-day boundaries, invalid/reversed/future dates, DST-independent dates and events around Asia/Colombo midnight | Date inclusion and labels match an agreed Asia/Colombo business-day rule | High | automated |
 | REPORT-02 | Reports | Empty and large datasets | Empty shop; large order/product volume and wide date range | Empty state is clear; values stay correct; response/query volume acceptable | Medium | automated |
 | SET-01 | Settings | Shop name/currency | Owner changes name; attempt unsupported currency and change after records; employee submits directly | Supported currency validation and record lock hold; only owner mutates shop | High | automated |
@@ -95,10 +94,10 @@ These are test targets inferred from implementation. They are **suspected risks*
 | Ref | Observation and risk to verify | Location |
 |---|---|---|
 | R-01 | Checkout validates stock and updates items inside a serializable transaction with conflict handling, but there is no request idempotency key or uniqueness guard for a repeated submission. Double-click/retry may create duplicate completed sales if both requests execute sequentially. | `src/features/orders/actions.ts:37-65,154-161,165-207` |
-| R-02 | Checkout stores a single payment per sale although `Payment[]` permits multiple records. Split-tender support is not implemented; verify requirements and UI claims. | `src/features/orders/actions.ts:180-201`; `prisma/schema.prisma` Payment model |
-| R-03 | Discount/offer date inputs are converted using server-local midnight (`T00:00:00` / `T23:59:59.999`), while reports use UTC day boundaries and dashboard uses server-local boundaries. Asia/Colombo expectations may differ in deployment timezone. | `src/features/discounts/actions.ts:72-74`; `src/features/offers/actions.ts:32-33`; `src/app/reports/page.tsx:33-43`; `src/app/page.tsx:28-33` |
-| R-04 | Offer calculations have nontrivial mixed-product/quantity logic, and the buy/get path orders by price then applies free units. Validate business interpretation, multiple cycles and aggregate quantities. | `src/features/orders/actions.ts:119-149` |
-| R-05 | Checkout discount is applied to the order total, while stored `OrderItem.lineTotal` remains undiscounted. Reports allocate order discount proportionally to product revenue. Confirm this reporting and audit convention is acceptable, especially for item/category discounts. | `src/features/orders/actions.ts:88-118,165-199`; `src/app/reports/page.tsx:56-78` |
+| R-02 | One payment method per sale is intentional. Verify that checkout only accepts cash, credit card or bank transfer and that no UI suggests split tender. | `src/features/orders/actions.ts:10-20`; `src/features/orders/checkout.tsx` |
+| R-03 | Date handling now uses Asia/Colombo offsets for promotion dates and report boundaries, but midnight and month/year boundary behavior remains unverified at runtime. | `src/features/discounts/actions.ts`; `src/features/offers/actions.ts`; `src/app/reports/page.tsx`; `src/app/page.tsx` |
+| R-04 | Buy/get free item selection and repeated bundle allocation are implemented with multiple quantity paths. Validate selected free quantities, mixed products and repeated bundles against the agreed rules. | `src/features/orders/actions.ts`; `src/features/orders/checkout.tsx` |
+| R-05 | Checkout snapshots offer discount, discount and tax separately while `OrderItem.lineTotal` remains undiscounted. Reports and refunds allocate totals across lines; verify rounding and reconciliation at minor-unit boundaries. | `src/features/orders/actions.ts`; `src/features/orders/return-actions.ts`; `src/app/reports/page.tsx` |
 | R-06 | Reports include `APPROVED` and `COMPLETED`, and dashboard counts both as completed; new checkout creates `COMPLETED`. Legacy order statuses may affect totals and need explicit reconciliation rules. | `src/app/reports/page.tsx:43-50`; `src/app/page.tsx:36-58` |
 | R-07 | Report query fetches every matching order and all lines before aggregating in application memory. Very large periods/tenants may increase latency and memory use. | `src/app/reports/page.tsx:43-54,56-99` |
 | R-08 | Schema has integer columns and uniqueness/foreign-key constraints but no database CHECK constraints for nonnegative stock/prices, valid order totals, quantities, payment amounts or date ordering. Server validation is important; test direct/concurrent writes and migration assumptions. | `prisma/schema.prisma:65-85,89-156`; migrations under `prisma/migrations/` |
@@ -114,7 +113,7 @@ These are test targets inferred from implementation. They are **suspected risks*
 1. **Isolate environment:** provision a disposable PostgreSQL 16 database on the documented port `5440` under a unique database name/volume; set a QA-only `DATABASE_URL`. Verify connection target before every migration, seed, backup or restore operation. Use generated fixtures with no real customer or employee data.
 2. **Static baseline:** inspect all routes/actions (as mapped above), then run TypeScript check, ESLint and production build. Resolve environment/config blockers before browser tests. `npm run lint` and `npm run build` are available; no test runner is configured.
 3. **Unit/integration foundation:** add a test harness after approval (Vitest or Jest for pure calculations; Playwright for browser flows; Prisma integration tests against disposable PostgreSQL). Prioritize money conversion/discount/offer calculations, action validation, auth/role/tenant scoping, transaction invariants and time boundaries.
-4. **Functional smoke:** create test shop and owner via the CLI using test credentials; add employee, categories and products; exercise login/profile/settings, stock changes, discounts/offers, checkout methods, orders and reports.
+4. **Functional smoke:** create the test shop and owner through the agreed operator-managed SQL setup using test credentials; add employee, categories and products; exercise login/profile/settings, stock changes, discounts/offers, checkout methods, orders and reports.
 5. **Money and concurrency:** use table-driven boundary tests for precision and values; then parallel checkout/stock tests and repeated Pay/network interruption tests. Compare order, payment, item stock and movement rows after each run.
 6. **Security:** direct server-action invocation and tenant-ID substitution for every mutation/read, then XSS/injection, cookie/CSRF/rate-limit checks and `npm audit` (or approved dependency scanner). Do not treat hidden UI controls as authorization.
 7. **UI/accessibility/performance:** Playwright across desktop/tablet/mobile plus keyboard/screen reader checks; use realistic large synthetic datasets and collect page/query latency.
@@ -122,17 +121,27 @@ These are test targets inferred from implementation. They are **suspected risks*
 
 Suggested tools: Playwright, Vitest (or Jest), Prisma Client against disposable PostgreSQL 16, axe-core, browser devtools/Lighthouse, `npx tsc --noEmit`, ESLint, `npm audit` or an approved SCA scanner, and PostgreSQL `EXPLAIN (ANALYZE, BUFFERS)` on representative test queries.
 
-## Business-rule questions
+## Business rules confirmed with the owner
 
-1. Should a cashier be able to cancel/void a completed sale? Are full and partial returns/refunds required, and should returned stock be restocked automatically?
-2. Are taxes required? If yes, are rates inclusive/exclusive, configurable by product/category/shop, and how should rounding be applied?
-3. Should checkout support split tender, payment references, processor confirmation, or cash-only change? Which payment methods are currently meaningful without a gateway?
-4. Is one discount **or** one offer intended per sale, or should combinations be allowed? Can discounts apply to offer-discounted items, and how should fixed/item/category discounts be allocated across lines?
-5. For buy-X-get-Y, are free items always the cheapest eligible units, and should quantities across different selected products combine into one offer cycle? For bundles, must every selected product be present per bundle and can a sale contain multiple bundles?
-6. What is the canonical business timezone (assumed Asia/Colombo from this request) for sales-day reports and discount/offer start/end dates? Should an end date include the full local day?
-7. Should employee order/report visibility remain limited to each employee's own sales, or should employees see shop-wide totals/history?
-8. What are expected limits and service targets for products, orders, page load and checkout response? Are barcode scanners expected to work as keyboard-wedge devices and which formats are in scope?
-9. What receipt output is required (screen, thermal printer, PDF, email/SMS), and what customer/transaction fields must it contain?
-10. What password policy, login lockout/rate limit and session revocation behavior are required after password change or owner deactivation?
-11. Is shop creation intentionally an operator-only CLI operation, or should an owner self-service onboarding flow exist?
-12. What backup retention, recovery point objective and recovery time objective should the restore test meet?
+1. Returns and refunds are required. Returned sellable items increase available stock; damaged/unsellable returns need a separate disposition. The implementation must link returns to the original sale, prevent returning/refunding more than the original quantity/amount, record a reason and refund method, and retain an audit trail.
+   - Both employees and owners may process returns/refunds.
+   - Refunds are issued in cash only.
+   - A separate Cancel sale action is required.
+2. Tax is optional and off by default. The owner can enable a shop-wide tax rate; enabled tax is added on top of item prices at checkout.
+3. One payment method is recorded per sale. Cashiers choose the method used, including cash, bank transfer or credit card. Split tender is not required.
+4. A sale may combine a discount and an offer.
+   - Apply the offer first, then calculate the discount on the remaining eligible amount.
+5. For buy-X-get-Y offers, the employee selects which eligible item is free; the cheapest item is not automatically selected.
+   - Bundle pricing applies once for each complete bundle in the cart.
+6. Sales reports and offer dates use Sri Lanka time (Asia/Colombo). A new business day starts at midnight Sri Lanka time.
+7. Employees may see all sales in their shop, not only their own sales.
+8. Performance planning target: a few thousand products and tens of thousands of sales.
+9. Receipts should be available both on screen and for printing.
+   - A normal browser print layout is sufficient; no special thermal-printer integration is required for the first version.
+10. Passwords require at least 8 characters and repeated failed logins should be slowed or temporarily blocked.
+11. Shop creation is performed by the operator directly through SQL; no public self-service shop creation flow is required.
+12. Backup schedule, retention and recovery targets will be configured after the site is live. Defer production backup configuration; QA restore drills should still use disposable databases.
+
+### Remaining decisions for implementation
+
+- Confirm how the cashier selects the free item within a multi-quantity buy/get offer.

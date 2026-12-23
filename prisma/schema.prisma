@@ -29,6 +29,7 @@ enum MovementType {
   ADJUST_OUT
   SALE
   SALE_VOIDED
+  SALE_RETURN
 }
 
 enum PaymentMethod {
@@ -60,6 +61,8 @@ model Shop {
   id           String   @id @default(cuid())
   name         String
   currencyCode String   @default("LKR")
+  taxEnabled   Boolean  @default(false)
+  taxRateBps   Int      @default(0)
   isActive     Boolean  @default(true)
   orderCounter Int      @default(0) // per-shop order numbers
   createdAt    DateTime @default(now())
@@ -71,6 +74,7 @@ model Shop {
   movements  StockMovement[]
   discounts  Discount[]
   offers     Offer[]
+  returns    SaleReturn[]
 }
 
 // Owners and employees are both Users
@@ -89,6 +93,7 @@ model User {
   orders    Order[]
   movements StockMovement[]
   sessions  Session[]
+  returns   SaleReturn[]
 
   @@index([shopId])
 }
@@ -146,21 +151,24 @@ model Item {
 }
 
 model Order {
-  id             String      @id @default(cuid())
-  shopId         String
-  orderNo        Int
-  status         OrderStatus
-  customerName   String
-  customerPhone  String?
-  subtotal       Int
-  discountAmount Int         @default(0)
-  total          Int
-  discountId     String?
-  offerId        String?
-  rejectReason   String?
-  createdById    String
-  decidedAt      DateTime?
-  createdAt      DateTime    @default(now())
+  id                  String      @id @default(cuid())
+  shopId              String
+  orderNo             Int
+  status              OrderStatus
+  customerName        String
+  customerPhone       String?
+  subtotal            Int
+  discountAmount      Int         @default(0)
+  offerDiscountAmount Int         @default(0)
+  total               Int
+  taxAmount           Int         @default(0)
+  taxRateBps          Int         @default(0)
+  discountId          String?
+  offerId             String?
+  rejectReason        String?
+  createdById         String
+  decidedAt           DateTime?
+  createdAt           DateTime    @default(now())
 
   shop      Shop            @relation(fields: [shopId], references: [id], onDelete: Cascade)
   createdBy User            @relation(fields: [createdById], references: [id])
@@ -169,6 +177,7 @@ model Order {
   items     OrderItem[]
   movements StockMovement[]
   payments  Payment[]
+  returns   SaleReturn[]
 
   @@unique([shopId, orderNo])
   @@index([shopId, status])
@@ -192,6 +201,40 @@ model Payment {
   @@index([orderId])
 }
 
+model SaleReturn {
+  id             String        @id @default(cuid())
+  shopId         String
+  orderId        String
+  userId         String
+  reason         String
+  amount         Int
+  method         PaymentMethod @default(CASH)
+  isCancellation Boolean       @default(false)
+  createdAt      DateTime      @default(now())
+
+  shop  Shop             @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  order Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user  User             @relation(fields: [userId], references: [id])
+  items SaleReturnItem[]
+
+  @@index([shopId, createdAt])
+  @@index([orderId])
+}
+
+model SaleReturnItem {
+  id              String @id @default(cuid())
+  saleReturnId    String
+  orderItemId     String
+  quantity        Int
+  restockQuantity Int
+  refundAmount    Int
+
+  saleReturn SaleReturn @relation(fields: [saleReturnId], references: [id], onDelete: Cascade)
+  orderItem  OrderItem  @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+
+  @@index([orderItemId])
+}
+
 // Prices are copied at order time so old orders never change
 model OrderItem {
   id        String @id @default(cuid())
@@ -203,8 +246,9 @@ model OrderItem {
   quantity  Int
   lineTotal Int
 
-  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  item  Item  @relation(fields: [itemId], references: [id])
+  order   Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  item    Item             @relation(fields: [itemId], references: [id])
+  returns SaleReturnItem[]
 }
 
 model StockMovement {

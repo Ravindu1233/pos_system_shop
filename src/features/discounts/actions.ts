@@ -69,8 +69,8 @@ export async function createDiscount(_state: DiscountState, formData: FormData):
   }
 
   const minOrderAmount = toMinorUnits(parsed.data.minOrderAmount, owner.shop.currencyCode);
-  const startsAt = new Date(`${parsed.data.startsAt}T00:00:00`);
-  const endsAt = new Date(`${parsed.data.endsAt}T23:59:59.999`);
+  const startsAt = new Date(`${parsed.data.startsAt}T00:00:00+05:30`);
+  const endsAt = new Date(`${parsed.data.endsAt}T23:59:59.999+05:30`);
   if (minOrderAmount === null || !Number.isFinite(startsAt.getTime()) || !Number.isFinite(endsAt.getTime()) || startsAt >= endsAt) {
     return { error: "Enter a valid minimum amount and date range." };
   }

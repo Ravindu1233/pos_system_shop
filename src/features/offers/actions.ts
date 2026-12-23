@@ -29,8 +29,8 @@ export async function createOffer(_state: OfferState, formData: FormData): Promi
   if (!parsed.success) return { error: "Enter an offer name, choose products and set its dates." };
   const itemIds = [...new Set(parsed.data.itemIds)];
   if (itemIds.length !== parsed.data.itemIds.length) return { error: "Choose each product only once." };
-  const startsAt = new Date(`${parsed.data.startsAt}T00:00:00`);
-  const endsAt = new Date(`${parsed.data.endsAt}T23:59:59.999`);
+  const startsAt = new Date(`${parsed.data.startsAt}T00:00:00+05:30`);
+  const endsAt = new Date(`${parsed.data.endsAt}T23:59:59.999+05:30`);
   if (!Number.isFinite(startsAt.getTime()) || !Number.isFinite(endsAt.getTime()) || startsAt >= endsAt) return { error: "Enter a valid date range." };
   const items = await prisma.item.findMany({ where: { id: { in: itemIds }, shopId: owner.shopId, isActive: true }, select: { id: true, price: true } });
   if (items.length !== itemIds.length) return { error: "One or more selected products are unavailable." };

@@ -8,7 +8,7 @@ type Product = { id: string; name: string; sku: string };
 type CategoryOption = { id: string; name: string };
 type Discount = { id: string; name: string; type: "PERCENT" | "FIXED"; value: number; scope: "ORDER" | "ITEM" | "CATEGORY"; targetIds: string[]; minOrderAmount: number; startsAt: Date; endsAt: Date; isActive: boolean; availability: "active" | "inactive" | "scheduled" | "expired" };
 function money(amount: number, currencyCode: string) { const digits = new Intl.NumberFormat("en", { style: "currency", currency: currencyCode }).resolvedOptions().maximumFractionDigits ?? 2; return new Intl.NumberFormat("en-LK", { style: "currency", currency: currencyCode }).format(amount / 10 ** digits); }
-function dateInput(date: Date) { return new Date(date).toISOString().slice(0, 10); }
+function dateInput(date: Date) { return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Colombo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(date)); }
 
 function DiscountForm({ currencyCode, products, categories, discount, onCancel }: { currencyCode: string; products: Product[]; categories: CategoryOption[]; discount?: Discount; onCancel: () => void }) {
   const [state, action, pending] = useActionState(createDiscount, null);

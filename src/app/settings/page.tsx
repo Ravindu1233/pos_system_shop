@@ -13,5 +13,5 @@ export default async function SettingsPage() {
     prisma.discount.count({ where: { shopId: user.shopId } }),
     prisma.offer.count({ where: { shopId: user.shopId } }),
   ]);
-  return <AppShell user={{ name: user.name, role: user.role, shopName: user.shop.name }} year={new Date().getFullYear()}><SettingsManager settings={{ name: user.shop.name, currencyCode: user.shop.currencyCode, canChangeCurrency: productCount === 0 && orderCount === 0 && discountCount === 0 && offerCount === 0, productCount, orderCount, owner: user.role === "OWNER", userName: user.name, email: user.email, role: user.role }} /></AppShell>;
+  return <AppShell user={{ name: user.name, role: user.role, shopName: user.shop.name }} year={new Date().getFullYear()}><SettingsManager settings={{ name: user.shop.name, currencyCode: user.shop.currencyCode, taxEnabled: user.shop.taxEnabled, taxRateBps: user.shop.taxRateBps, canChangeCurrency: productCount === 0 && orderCount === 0 && discountCount === 0 && offerCount === 0, productCount, orderCount, owner: user.role === "OWNER", userName: user.name, email: user.email, role: user.role }} /></AppShell>;
 }

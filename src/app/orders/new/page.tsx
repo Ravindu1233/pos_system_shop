@@ -47,7 +47,7 @@ export default async function NewSalePage() {
 
   return (
     <AppShell user={{ name: user.name, role: user.role, shopName: user.shop.name }} year={new Date().getFullYear()} orderCreate>
-      <Checkout items={items} categories={categories} discounts={discounts} offers={offers} currencyCode={user.shop.currencyCode} />
+      <Checkout items={items} categories={categories} discounts={discounts} offers={offers} currencyCode={user.shop.currencyCode} taxEnabled={user.shop.taxEnabled} taxRateBps={user.shop.taxRateBps} />
     </AppShell>
   );
 }

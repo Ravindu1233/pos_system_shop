@@ -46,7 +46,7 @@ export async function getCurrentUser() {
           phone: true,
           role: true,
           isActive: true,
-          shop: { select: { id: true, name: true, currencyCode: true, isActive: true } },
+          shop: { select: { id: true, name: true, currencyCode: true, taxEnabled: true, taxRateBps: true, isActive: true } },
         },
       },
     },
