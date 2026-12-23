@@ -86,12 +86,12 @@
   --secondary: oklch(0.95 0.022 271);
   --secondary-foreground: var(--primary);
   --muted: oklch(0.96 0.006 260);
-  --muted-foreground: oklch(0.56 0.018 265);
+  --muted-foreground: oklch(0.46 0.022 265);
   --accent: oklch(0.95 0.027 271);
   --accent-foreground: var(--primary);
   --destructive: oklch(0.61 0.18 25);
   --destructive-foreground: oklch(1 0 0);
-  --border: oklch(0.93 0.008 260);
+  --border: oklch(0.89 0.01 260);
   --input: var(--border);
   --ring: var(--primary);
   --success: oklch(0.57 0.12 162);
@@ -1081,8 +1081,8 @@ td {
   }
   .nav-label {
     padding: 27px 13px 12px;
-    font-size: 0.6188rem;
-    font-weight: 600;
+    font-size: 0.65rem;
+    font-weight: 700;
     color: var(--muted-foreground);
   }
   .management-label {
@@ -1098,7 +1098,7 @@ td {
     margin-bottom: 5px;
     color: var(--muted-foreground);
     font-size: 0.825rem;
-    font-weight: 500;
+    font-weight: 600;
   }
   .side-link:hover {
     background: var(--muted);
@@ -1113,6 +1113,7 @@ td {
     padding: 2px 6px;
     border-radius: 4px;
     font-size: 0.6875rem;
+    font-weight: 650;
   }
   .sidebar-footer {
     margin-top: auto;
@@ -2471,6 +2472,18 @@ select.inventory-control {
 .empty-state svg{width:32px;height:32px;color:var(--primary)}
 .empty-state strong{color:var(--foreground);font-size: 0.9625rem}
 .empty-state p{font-size: 0.825rem}
+.inventory-summary{font-weight:600}
+.inventory-search input{font-weight:550}
+.inventory-search input::placeholder{color:var(--muted-foreground);font-weight:500;opacity:1}
+.inventory-sort select{font-weight:550}
+.category-chips button{font-weight:550}
+.category-chips button span{font-weight:650;color:var(--foreground)}
+.inventory-results-meta{font-weight:600}
+.inventory-table th{font-weight:650}
+.inventory-table td{font-weight:550}
+.inventory-table .table-item strong{font-weight:700}
+.inventory-table .sku-cell{font-weight:550}
+.inventory-card-copy p,.inventory-card-copy small,.inventory-card-details span,.inventory-card-footer>span{font-weight:550}
 .item-actions button{width:36px;height:36px;border:0;background:transparent;display:grid;place-items:center;color:var(--muted-foreground)}
 .item-actions button:disabled{opacity:.72;cursor:not-allowed}
 .item-actions svg{width:16px;height:16px}
