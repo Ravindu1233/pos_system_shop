@@ -1,49 +1,51 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { saveThemePreference } from "@/features/theme/actions";
 
-type Theme = "light" | "dark";
-type ThemeContextValue = { theme: Theme; toggleTheme: () => void };
+export type Theme = "light" | "dark";
+type ThemeContextValue = {
+  theme: Theme;
+  isSaving: boolean;
+  saveError: string | null;
+  toggleTheme: () => void;
+};
 const ThemeContext = createContext<ThemeContextValue | null>(null);
-const STORAGE_KEY = "kbooks-theme";
-let currentTheme: Theme = "light";
-const listeners = new Set<() => void>();
 
-function getThemeSnapshot(): Theme {
-  try {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (saved === "light" || saved === "dark") currentTheme = saved;
-  } catch {
-    // Keep the in-memory preference when browser storage is unavailable.
-  }
-  return currentTheme;
-}
+export function ThemeProvider({ children, userId, initialTheme }: { children: ReactNode; userId: string | null; initialTheme: Theme }) {
+  const [theme, setTheme] = useState(initialTheme);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  const onStorage = () => { getThemeSnapshot(); listener(); };
-  window.addEventListener("storage", onStorage);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener("storage", onStorage);
-  };
-}
-
-export function ThemeProvider({ children }: { children: ReactNode }) {
-  const theme = useSyncExternalStore(subscribe, getThemeSnapshot, (): Theme => "light");
-  const toggleTheme = useCallback(() => {
-    currentTheme = getThemeSnapshot() === "dark" ? "light" : "dark";
-    try {
-      window.localStorage.setItem(STORAGE_KEY, currentTheme);
-    } catch {
-      // Theme still works for this session when browser storage is unavailable.
-    }
-    for (const listener of listeners) listener();
-  }, []);
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
   }, [theme]);
-  const value = useMemo<ThemeContextValue>(() => ({ theme, toggleTheme }), [theme, toggleTheme]);
+
+  const toggleTheme = useCallback(() => {
+    if (isSaving) return;
+    const previous = theme;
+    const next: Theme = previous === "dark" ? "light" : "dark";
+    setTheme(next);
+    document.documentElement.classList.toggle("dark", next === "dark");
+    setSaveError(null);
+
+    if (!userId) return;
+
+    setIsSaving(true);
+    void saveThemePreference(next).then((result) => {
+      if (!result.success) {
+        setTheme(previous);
+        document.documentElement.classList.toggle("dark", previous === "dark");
+        setSaveError("Couldn't save theme. Try again.");
+      }
+    }).catch(() => {
+      setTheme(previous);
+      document.documentElement.classList.toggle("dark", previous === "dark");
+      setSaveError("Couldn't save theme. Try again.");
+    }).finally(() => setIsSaving(false));
+  }, [isSaving, theme, userId]);
+
+  const value = useMemo<ThemeContextValue>(() => ({ theme, isSaving, saveError, toggleTheme }), [theme, isSaving, saveError, toggleTheme]);
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 

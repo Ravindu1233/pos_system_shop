@@ -1,0 +1,5 @@
+ALTER TABLE "User"
+ADD COLUMN "address" VARCHAR(250);
+
+ALTER TABLE "Shop"
+ADD COLUMN "address" VARCHAR(250);

@@ -12,6 +12,11 @@ enum Role {
   EMPLOYEE
 }
 
+enum ThemePreference {
+  LIGHT @map("light")
+  DARK  @map("dark")
+}
+
 enum OrderStatus {
   PENDING
   APPROVED
@@ -58,14 +63,17 @@ enum OfferType {
 
 // ---------- Tenant root ----------
 model Shop {
-  id           String   @id @default(cuid())
-  name         String
-  currencyCode String   @default("LKR")
-  taxEnabled   Boolean  @default(false)
-  taxRateBps   Int      @default(0)
-  isActive     Boolean  @default(true)
-  orderCounter Int      @default(0) // per-shop order numbers
-  createdAt    DateTime @default(now())
+  id                  String   @id @default(cuid())
+  name                String
+  address             String?  @db.VarChar(250)
+  phone               String?  @db.VarChar(32)
+  receiptFooterMessage String? @db.VarChar(250)
+  currencyCode        String   @default("LKR")
+  taxEnabled          Boolean  @default(false)
+  taxRateBps          Int      @default(0)
+  isActive            Boolean  @default(true)
+  orderCounter        Int      @default(0) // per-shop order numbers
+  createdAt           DateTime @default(now())
 
   users      User[]
   categories Category[]
@@ -84,9 +92,13 @@ model User {
   name         String
   email        String   @unique
   phone        String?
+  address      String?  @db.VarChar(250)
   passwordHash String
   role         Role     @default(EMPLOYEE)
   isActive     Boolean  @default(true)
+  mustChangePassword Boolean @default(false)
+  theme        ThemePreference @default(LIGHT)
+  permissions  String[] @default([]) @db.Text
   createdAt    DateTime @default(now())
 
   shop      Shop            @relation(fields: [shopId], references: [id], onDelete: Cascade)
@@ -160,6 +172,10 @@ model Order {
   subtotal            Int
   discountAmount      Int         @default(0)
   offerDiscountAmount Int         @default(0)
+  customDiscountType  DiscountType?
+  customDiscountValue Int? // whole percent or amount in minor currency units
+  customDiscountAmount Int        @default(0)
+  customDiscountReason String?
   total               Int
   taxAmount           Int         @default(0)
   taxRateBps          Int         @default(0)

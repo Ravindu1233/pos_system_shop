@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/prisma";
+import { parseOptionalDateRange } from "@/lib/promotions/dates";
 
 export type OfferState = { error?: string; success?: string } | null;
 function toMinorUnits(value: string, currencyCode: string) {
@@ -20,18 +21,17 @@ export async function createOffer(_state: OfferState, formData: FormData): Promi
   const owner = await requireUser();
   if (owner.role !== "OWNER") return { error: "Only the shop owner can manage offers." };
   const parsed = z.object({ id: z.string().cuid().optional(),
-    name: z.string().trim().min(2).max(100), type: z.nativeEnum(OfferType), itemIds: z.array(z.string().cuid()).min(1).max(100),
+    name: z.string().trim().min(1).max(100), type: z.nativeEnum(OfferType), itemIds: z.array(z.string().cuid()).min(1).max(100),
     buyQty: z.string(), freeQty: z.string(), bundlePrice: z.string(), startsAt: z.string(), endsAt: z.string(),
   }).safeParse({
     id: formData.get("offerId") || undefined, name: formData.get("name"), type: formData.get("type"), itemIds: formData.getAll("itemIds"), buyQty: formData.get("buyQty") ?? "",
-    freeQty: formData.get("freeQty") ?? "", bundlePrice: formData.get("bundlePrice") ?? "", startsAt: formData.get("startsAt"), endsAt: formData.get("endsAt"),
+    freeQty: formData.get("freeQty") ?? "", bundlePrice: formData.get("bundlePrice") ?? "", startsAt: formData.get("startsAt") ?? "", endsAt: formData.get("endsAt") ?? "",
   });
-  if (!parsed.success) return { error: "Enter an offer name, choose products and set its dates." };
+  if (!parsed.success) return { error: "Enter an offer name and choose products." };
   const itemIds = [...new Set(parsed.data.itemIds)];
   if (itemIds.length !== parsed.data.itemIds.length) return { error: "Choose each product only once." };
-  const startsAt = new Date(`${parsed.data.startsAt}T00:00:00+05:30`);
-  const endsAt = new Date(`${parsed.data.endsAt}T23:59:59.999+05:30`);
-  if (!Number.isFinite(startsAt.getTime()) || !Number.isFinite(endsAt.getTime()) || startsAt >= endsAt) return { error: "Enter a valid date range." };
+  const dates = parseOptionalDateRange(parsed.data.startsAt, parsed.data.endsAt);
+  if (!dates) return { error: "End date cannot be before the start date." };
   const items = await prisma.item.findMany({ where: { id: { in: itemIds }, shopId: owner.shopId, isActive: true }, select: { id: true, price: true } });
   if (items.length !== itemIds.length) return { error: "One or more selected products are unavailable." };
   let buyQty: number | null = null; let freeQty: number | null = null; let bundlePrice: number | null = null;
@@ -41,9 +41,9 @@ export async function createOffer(_state: OfferState, formData: FormData): Promi
   } else {
     if (itemIds.length < 2) return { error: "A bundle price needs at least two different products." };
     bundlePrice = toMinorUnits(parsed.data.bundlePrice, owner.shop.currencyCode);
-    if (bundlePrice === null || bundlePrice < 0 || bundlePrice >= items.reduce((sum, item) => sum + item.price, 0)) return { error: "Bundle price must be less than the regular combined price." };
+    if (bundlePrice === null || bundlePrice <= 0 || bundlePrice >= items.reduce((sum, item) => sum + item.price, 0)) return { error: "Bundle price must be above zero and less than the regular combined price." };
   }
-  const data = { name: parsed.data.name, type: parsed.data.type, itemIds, buyQty, freeQty, bundlePrice, startsAt, endsAt };
+  const data = { name: parsed.data.name, type: parsed.data.type, itemIds, buyQty, freeQty, bundlePrice, ...dates };
   if (parsed.data.id) {
     const updated = await prisma.offer.updateMany({ where: { id: parsed.data.id, shopId: owner.shopId }, data });
     if (!updated.count) return { error: "This offer is no longer available." };

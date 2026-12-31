@@ -12,17 +12,21 @@ export type ProfileState = { error?: string; success?: string } | null;
 
 export async function updateProfile(_state: ProfileState, formData: FormData): Promise<ProfileState> {
   const user = await requireUser();
-  const parsed = z.object({ name: z.string().trim().min(2).max(100), email: z.email().trim().toLowerCase(), phone: z.string().trim().max(32) }).safeParse({
-    name: formData.get("name"), email: formData.get("email"), phone: formData.get("phone") ?? "",
-  });
-  if (!parsed.success) return { error: "Enter a valid name, email address, and phone number." };
+  if (user.role !== "OWNER") return { error: "Only the shop owner can edit profile details." };
+  const parsed = z.object({
+    name: z.string().trim().min(2).max(100),
+    email: z.email().trim().toLowerCase(),
+  }).safeParse({ name: formData.get("name"), email: formData.get("email") });
+  if (!parsed.success) return { error: "Enter a valid name and email address." };
+
   try {
-    await prisma.user.update({ where: { id: user.id }, data: { name: parsed.data.name, email: parsed.data.email, phone: parsed.data.phone || null } });
+    await prisma.user.update({ where: { id: user.id }, data: { name: parsed.data.name, email: parsed.data.email } });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return { error: "That email address is already used by another account." };
     throw error;
   }
-  revalidatePath("/profile"); revalidatePath("/");
+  revalidatePath("/profile");
+  revalidatePath("/");
   return { success: "Profile updated." };
 }
 

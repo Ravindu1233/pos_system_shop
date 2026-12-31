@@ -1,10 +1,12 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { AppShell } from "@/components/business/app-shell";
 import { requireUser } from "@/lib/auth/session";
+import { hasPermission } from "@/lib/auth/permissions";
 
 export const instant = false;
 
-const links = [
+const allLinks = [
   { href: "/reports", title: "Reports", description: "Sales and business performance", icon: "M3 3v18h18M7 14l4-4 4 3 6-7" },
   { href: "/employees", title: "Employees", description: "Manage your team", icon: "M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM20 8v6M23 11h-6" },
   { href: "/categories", title: "Categories", description: "Organize your products", icon: "M20 13 11 22l-9-9V2h11l7 7a3 3 0 0 1 0 4zM7 7h.01" },
@@ -20,6 +22,12 @@ function Icon({ path }: { path: string }) {
 
 export default async function MorePage() {
   const user = await requireUser();
+  const links = user.role === "OWNER" ? allLinks : allLinks.filter((link) =>
+    link.href === "/profile" ||
+    (link.href === "/reports" && hasPermission(user, "reports.view")) ||
+    (link.href === "/categories" && hasPermission(user, "categories.manage")),
+  );
+  if (user.role === "EMPLOYEE" && !links.some((link) => link.href !== "/profile")) redirect("/orders/new");
   return <AppShell user={{ name: user.name, role: user.role, shopName: user.shop.name }} year={new Date().getFullYear()}>
     <header className="page-header"><div><h1>More</h1><p>More tools to manage your business.</p></div></header>
     <nav className="more-list" aria-label="More workspace pages">{links.filter((link) => link.href !== "/employees" || user.role === "OWNER").map((link) => <Link href={link.href} key={link.href}><span className="more-icon"><Icon path={link.icon} /></span><div><strong>{link.title}</strong><p>{link.description}</p></div><span className="more-link-arrow" aria-hidden="true">↗</span></Link>)}</nav>

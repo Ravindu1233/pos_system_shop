@@ -8,11 +8,13 @@ type CategoryOption = { id: string; name: string };
 export function ItemForm({
   categories,
   currencyCode,
+  canViewCost,
   open,
   onClose,
 }: {
   categories: CategoryOption[];
   currencyCode: string;
+  canViewCost: boolean;
   open: boolean;
   onClose: () => void;
 }) {
@@ -32,9 +34,9 @@ export function ItemForm({
             <label className="inventory-field">Item name<input className="inventory-control" name="name" required minLength={2} maxLength={120} placeholder="A4 Copy Paper" /></label>
             <label className="inventory-field">Category<select className="inventory-control" name="categoryId" defaultValue=""><option value="">Uncategorized</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
             <label className="inventory-field">SKU<input className="inventory-control" name="sku" required maxLength={40} placeholder="KB-0026" /></label>
-            <label className="inventory-field">Barcode <small>(optional)</small><input className="inventory-control" name="barcode" maxLength={80} placeholder="Scan or enter barcode" /></label>
+            <label className="inventory-field"><span>Barcode <small>(optional)</small></span><input className="inventory-control" name="barcode" maxLength={80} placeholder="Scan or enter barcode" /></label>
             <label className="inventory-field">Selling price ({currencyCode})<input className="inventory-control" name="price" required inputMode="decimal" placeholder="0.00" /></label>
-            <label className="inventory-field">Cost price ({currencyCode})<input className="inventory-control" name="costPrice" inputMode="decimal" defaultValue="0" /></label>
+            {canViewCost && <label className="inventory-field">Cost price ({currencyCode})<input className="inventory-control" name="costPrice" inputMode="decimal" defaultValue="0" /></label>}
             <label className="inventory-field">Current stock<input className="inventory-control" name="stock" type="number" min="0" step="1" defaultValue="0" required /></label>
             <label className="inventory-field">Reorder level<input className="inventory-control" name="reorderLevel" type="number" min="0" step="1" defaultValue="5" required /></label>
             <label className="inventory-field">Unit<input className="inventory-control" name="unit" defaultValue="pcs" maxLength={20} required placeholder="pcs, box, kg" /></label>

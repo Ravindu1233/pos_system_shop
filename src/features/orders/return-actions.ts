@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/prisma";
+import { hasPermission } from "@/lib/auth/permissions";
 
 export type ReturnState = { error?: string; success?: string } | null;
 const linesSchema = z.array(z.object({ orderItemId: z.string().cuid(), quantity: z.number().int().min(1), restockQuantity: z.number().int().min(0) })).min(1).max(100);
@@ -36,6 +37,8 @@ function lineRefundAmounts<T extends { id: string; lineTotal: number; quantity: 
 
 export async function processReturn(_state: ReturnState, formData: FormData): Promise<ReturnState> {
   const user = await requireUser();
+  if (!hasPermission(user, "sales.refundCancel")) return { error: "You don’t have permission to refund or cancel sales." };
+  const canViewAllSales = hasPermission(user, "sales.viewAll");
   const orderId = z.string().cuid().safeParse(formData.get("orderId"));
   const reason = z.string().trim().min(2).max(300).safeParse(formData.get("reason"));
   let input: unknown;
@@ -46,12 +49,12 @@ export async function processReturn(_state: ReturnState, formData: FormData): Pr
 
   try {
     const result = await prisma.$transaction(async (tx) => {
-      const order = await tx.order.findFirst({ where: { id: orderId.data, shopId: user.shopId, status: OrderStatus.COMPLETED }, include: { items: true } });
+      const order = await tx.order.findFirst({ where: { id: orderId.data, shopId: user.shopId, ...(user.role === "EMPLOYEE" && !canViewAllSales ? { createdById: user.id } : {}), status: OrderStatus.COMPLETED }, include: { items: true } });
       if (!order) throw new Error("ORDER_NOT_RETURNABLE");
       if (parsedLines.data.some((line) => line.restockQuantity > line.quantity)) throw new Error("INVALID_RESTOCK");
       if (parsedLines.data.some((line) => !order.items.some((item) => item.id === line.orderItemId))) throw new Error("INVALID_ITEM");
       const previous = await tx.saleReturnItem.findMany({ where: { saleReturn: { orderId: order.id } } });
-      const refunds = lineRefundAmounts(order.items, order.discountAmount + order.offerDiscountAmount, order.taxAmount);
+      const refunds = lineRefundAmounts(order.items, order.discountAmount + order.offerDiscountAmount + order.customDiscountAmount, order.taxAmount);
       let amount = 0;
       const details = parsedLines.data.map((line) => {
         const original = order.items.find((item) => item.id === line.orderItemId)!;
@@ -83,14 +86,16 @@ export async function processReturn(_state: ReturnState, formData: FormData): Pr
 
 export async function cancelSale(_state: ReturnState, formData: FormData): Promise<ReturnState> {
   const user = await requireUser();
+  if (!hasPermission(user, "sales.refundCancel")) return { error: "You don’t have permission to refund or cancel sales." };
+  const canViewAllSales = hasPermission(user, "sales.viewAll");
   const orderId = z.string().cuid().safeParse(formData.get("orderId"));
   const reason = z.string().trim().min(2).max(300).safeParse(formData.get("reason"));
   if (!orderId.success || !reason.success) return { error: "Enter a cancellation reason." };
   try {
     await prisma.$transaction(async (tx) => {
-      const order = await tx.order.findFirst({ where: { id: orderId.data, shopId: user.shopId, status: OrderStatus.COMPLETED }, include: { items: true, returns: true } });
+      const order = await tx.order.findFirst({ where: { id: orderId.data, shopId: user.shopId, ...(user.role === "EMPLOYEE" && !canViewAllSales ? { createdById: user.id } : {}), status: OrderStatus.COMPLETED }, include: { items: true, returns: true } });
       if (!order || order.returns.length) throw new Error("ORDER_NOT_CANCELLABLE");
-      const refunds = lineRefundAmounts(order.items, order.discountAmount + order.offerDiscountAmount, order.taxAmount);
+      const refunds = lineRefundAmounts(order.items, order.discountAmount + order.offerDiscountAmount + order.customDiscountAmount, order.taxAmount);
       await tx.saleReturn.create({ data: { shopId: user.shopId, orderId: order.id, userId: user.id, reason: `Sale cancelled: ${reason.data}`, amount: order.total, isCancellation: true, items: { create: order.items.map((line) => ({ orderItemId: line.id, quantity: line.quantity, restockQuantity: line.quantity, refundAmount: refunds.find((entry) => entry.id === line.id)?.total ?? 0 })) } } });
       for (const line of order.items) {
         await tx.item.updateMany({ where: { id: line.itemId, shopId: user.shopId }, data: { stock: { increment: line.quantity } } });

@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/prisma";
+import { parseOptionalDateRange } from "@/lib/promotions/dates";
 
 export type DiscountState = { error?: string; success?: string } | null;
 
@@ -24,7 +25,7 @@ export async function createDiscount(_state: DiscountState, formData: FormData):
   const owner = await requireUser();
   if (owner.role !== "OWNER") return { error: "Only the shop owner can manage discounts." };
   const parsed = z.object({ id: z.string().cuid().optional(),
-    name: z.string().trim().min(2).max(100),
+    name: z.string().trim().min(1).max(100),
     type: z.nativeEnum(DiscountType),
     scope: z.nativeEnum(DiscountScope),
     targetIds: z.array(z.string().cuid()).max(100),
@@ -40,8 +41,8 @@ export async function createDiscount(_state: DiscountState, formData: FormData):
     targetIds: formData.getAll("targetIds"),
     value: formData.get("value"),
     minOrderAmount: formData.get("minOrderAmount") || "0",
-    startsAt: formData.get("startsAt"),
-    endsAt: formData.get("endsAt"),
+    startsAt: formData.get("startsAt") ?? "",
+    endsAt: formData.get("endsAt") ?? "",
   });
   if (!parsed.success) return { error: "Check all discount details and try again." };
   const targetIds = [...new Set(parsed.data.targetIds)];
@@ -69,11 +70,9 @@ export async function createDiscount(_state: DiscountState, formData: FormData):
   }
 
   const minOrderAmount = toMinorUnits(parsed.data.minOrderAmount, owner.shop.currencyCode);
-  const startsAt = new Date(`${parsed.data.startsAt}T00:00:00+05:30`);
-  const endsAt = new Date(`${parsed.data.endsAt}T23:59:59.999+05:30`);
-  if (minOrderAmount === null || !Number.isFinite(startsAt.getTime()) || !Number.isFinite(endsAt.getTime()) || startsAt >= endsAt) {
-    return { error: "Enter a valid minimum amount and date range." };
-  }
+  const dates = parseOptionalDateRange(parsed.data.startsAt, parsed.data.endsAt);
+  if (minOrderAmount === null) return { error: "Enter a valid minimum amount." };
+  if (!dates) return { error: "End date cannot be before the start date." };
 
   const data = {
       name: parsed.data.name,
@@ -82,8 +81,7 @@ export async function createDiscount(_state: DiscountState, formData: FormData):
       scope: parsed.data.scope,
       targetIds,
       minOrderAmount,
-      startsAt,
-      endsAt,
+      ...dates,
   };
   if (parsed.data.id) {
     const result = await prisma.discount.updateMany({ where: { id: parsed.data.id, shopId: owner.shopId }, data });

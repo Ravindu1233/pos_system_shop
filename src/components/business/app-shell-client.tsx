@@ -5,8 +5,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { logout } from "@/app/login/actions";
 import { useTheme } from "./theme-provider";
+import { hasPermission } from "@/lib/auth/permissions";
 
-type WorkspaceUser = { name: string; role: "OWNER" | "EMPLOYEE"; shopName: string };
+type WorkspaceUser = { name: string; role: "OWNER" | "EMPLOYEE"; shopName: string; permissions: string[] };
 
 function Icon({ name }: { name: string }) {
   const paths: Record<string, string> = {
@@ -39,16 +40,26 @@ const mainNav = [
 const extraNav = [
   { href: "/employees", label: "Employees", icon: "employees" },
   { href: "/categories", label: "Categories", icon: "categories" },
-  { href: "/discounts", label: "Discounts", icon: "discounts" },
-  { href: "/offers", label: "Offers", icon: "offers" },
+  { href: "/discounts", label: "Discounts & Offers", icon: "discounts" },
 ];
 
-export function AppShellClient({ children, user, year, orderCreate = false }: { children: ReactNode; user: WorkspaceUser; year: number; orderCreate?: boolean }) {
+export function AppShellClient({ children, user, year, orderCreate = false, breadcrumb }: { children: ReactNode; user: WorkspaceUser; year: number; orderCreate?: boolean; breadcrumb?: { parent: string; current: string } }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
-  const { theme, toggleTheme } = useTheme();
+  const { theme, toggleTheme, isSaving, saveError } = useTheme();
+  const isOwner = user.role === "OWNER";
+  const canViewReports = hasPermission(user, "reports.view");
+  const canManageCategories = hasPermission(user, "categories.manage");
+  const visibleMainNav = isOwner ? mainNav : mainNav.filter((item) => item.href !== "/" && (item.href !== "/reports" || canViewReports));
+  const employeeMoreNav = [
+    ...(canViewReports ? [mainNav[3]] : []),
+    ...(canManageCategories ? [extraNav[1]] : []),
+  ];
+  const visibleBottomNav = isOwner
+    ? [...mainNav.slice(0, 3), { href: "/more", label: "More", icon: "more" }]
+    : [mainNav[1], mainNav[2], { href: "/profile", label: "Profile", icon: "profile" }, ...(employeeMoreNav.length ? [{ href: "/more", label: "More", icon: "more" }] : [])];
   const initials = user.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
-  const active = (href: string) => href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
+  const active = (href: string) => href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`) || (href === "/discounts" && pathname === "/offers");
   const mobileMoreActive = ["/more", "/reports", "/employees", "/categories", "/discounts", "/offers", "/profile", "/settings"].some(active);
 
   return (
@@ -57,23 +68,22 @@ export function AppShellClient({ children, user, year, orderCreate = false }: { 
         <Link href="/" className="brand"><span className="brand-mark"><Icon name="reports" /></span><span className="brand-word">Business<br />Manager</span></Link>
         <div className="workspace"><span className="workspace-avatar">BM</span><div><strong>{user.shopName}</strong><small>Business workspace</small></div><Icon name="chevron" /></div>
         <div className="nav-label">WORKSPACE</div>
-        <nav aria-label="Main navigation">{mainNav.map((item) => <Link key={item.href} href={item.href} className={`side-link ${active(item.href) ? "active" : ""}`}><Icon name={item.icon} /><span>{item.label}</span></Link>)}</nav>
-        <div className="nav-label management-label">MANAGEMENT</div>
-        <nav aria-label="Management navigation">{extraNav.filter((item) => item.href !== "/employees" || user.role === "OWNER").map((item) => <Link key={item.href} href={item.href} className={`side-link ${active(item.href) ? "active" : ""}`}><Icon name={item.icon} /><span>{item.label}</span></Link>)}</nav>
+        <nav aria-label="Main navigation">{visibleMainNav.map((item) => <Link key={item.href} href={item.href} className={`side-link ${active(item.href) ? "active" : ""}`}><Icon name={item.icon} /><span>{item.label}</span></Link>)}</nav>
+        {(isOwner || canManageCategories) && <><div className="nav-label management-label">MANAGEMENT</div><nav aria-label="Management navigation">{(isOwner ? extraNav : [extraNav[1]]).map((item) => <Link key={item.href} href={item.href} className={`side-link ${active(item.href) ? "active" : ""}`}><Icon name={item.icon} /><span>{item.label}</span></Link>)}</nav></>}
         <div className="sidebar-footer">
           <Link href="/profile" className={`side-link ${active("/profile") ? "active" : ""}`}><Icon name="profile" /><span>My profile</span></Link>
-          <Link href="/settings" className={`side-link ${active("/settings") ? "active" : ""}`}><Icon name="settings" /><span>Settings</span></Link>
+          {isOwner && <Link href="/settings" className={`side-link ${active("/settings") ? "active" : ""}`}><Icon name="settings" /><span>Settings</span></Link>}
           <button className="collapse-button" onClick={() => setCollapsed(!collapsed)}><Icon name="collapse" /><span>{collapsed ? "Expand sidebar" : "Collapse sidebar"}</span></button>
           <div className="sidebar-account"><span className="user-avatar">{initials}</span><div><strong>{user.name}</strong><small>{user.role === "OWNER" ? "Owner" : "Employee"}</small></div><span className="online-dot" /><form action={logout}><button className="shell-signout" type="submit" aria-label="Sign out" title="Sign out">↪</button></form></div>
         </div>
       </aside>
       <div className="main-area">
-        <header className="topbar"><Link href="/" className="mobile-brand"><span className="brand-mark"><Icon name="reports" /></span><strong>Business Manager</strong></Link><div className="desktop-breadcrumb">Workspace <span>/</span><strong>{pathname === "/" ? "Dashboard" : pathname.slice(1).replace(/^./, (letter) => letter.toUpperCase())}</strong></div><div className="topbar-actions"><span className="demo-label"><span />{user.shopName}</span><button type="button" className="theme-button" onClick={toggleTheme} aria-label={theme === "light" ? "Switch to dark mode" : "Switch to light mode"} title={theme === "light" ? "Switch to dark mode" : "Switch to light mode"}><Icon name={theme === "light" ? "moon" : "sun"} /></button><span className="user-avatar top-avatar">{initials}</span></div></header>
+        <header className="topbar"><Link href="/" className="mobile-brand"><span className="brand-mark"><Icon name="reports" /></span><strong>Business Manager</strong></Link><div className="desktop-breadcrumb">{breadcrumb ? <><Link href="/orders">{breadcrumb.parent}</Link><span>/</span><strong>{breadcrumb.current}</strong></> : <>Workspace <span>/</span><strong>{pathname === "/" ? "Dashboard" : pathname.slice(1).replace(/^./, (letter) => letter.toUpperCase())}</strong></>}</div><div className="topbar-actions"><span className="demo-label"><span />{user.shopName}</span><button type="button" className="theme-button" onClick={toggleTheme} disabled={isSaving} aria-label={theme === "light" ? "Switch to dark mode" : "Switch to light mode"} title={theme === "light" ? "Switch to dark mode" : "Switch to light mode"}><Icon name={theme === "light" ? "moon" : "sun"} /></button>{saveError && <span className="theme-save-error" role="alert">{saveError}</span>}<span className="user-avatar top-avatar">{initials}</span></div></header>
         <main>{children}</main>
         <footer className="page-footer"><span>© {year} {user.shopName}</span><span>A little clarity. A better business. ↗</span></footer>
       </div>
-      <Link className="floating-new" href="/orders/new" aria-label="New order"><Icon name="plus" /></Link>
-      <nav className="bottom-nav" aria-label="Mobile navigation">{[...mainNav.slice(0, 3), { href: "/more", label: "More", icon: "more" }].map((item) => <Link key={item.href} href={item.href} className={(item.href === "/more" ? mobileMoreActive : active(item.href)) ? "active" : ""}><Icon name={item.icon} /><span>{item.label}</span></Link>)}</nav>
+      {pathname !== "/" && pathname !== "/orders" && pathname !== "/inventory" && pathname !== "/reports" && pathname !== "/employees" && pathname !== "/categories" && pathname !== "/discounts" && pathname !== "/offers" && pathname !== "/profile" && pathname !== "/settings" && <Link className="floating-new" href="/orders/new" aria-label="New order"><Icon name="plus" /></Link>}
+      <nav className="bottom-nav" aria-label="Mobile navigation">{visibleBottomNav.map((item) => <Link key={item.href} href={item.href} className={(item.href === "/more" ? mobileMoreActive : active(item.href)) ? "active" : ""}><Icon name={item.icon} /><span>{item.label}</span></Link>)}</nav>
     </div>
   );
 }

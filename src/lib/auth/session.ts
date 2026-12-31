@@ -4,6 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db/prisma";
+import { hasPermission, type EmployeePermission } from "@/lib/auth/permissions";
 
 const COOKIE_NAME = "pos_session";
 const SESSION_LIFETIME_MS = 14 * 24 * 60 * 60 * 1000;
@@ -44,9 +45,13 @@ export async function getCurrentUser() {
           name: true,
           email: true,
           phone: true,
+          address: true,
           role: true,
           isActive: true,
-          shop: { select: { id: true, name: true, currencyCode: true, taxEnabled: true, taxRateBps: true, isActive: true } },
+          mustChangePassword: true,
+          theme: true,
+          permissions: true,
+          shop: { select: { id: true, name: true, address: true, phone: true, receiptFooterMessage: true, currencyCode: true, taxEnabled: true, taxRateBps: true, isActive: true } },
         },
       },
     },
@@ -64,9 +69,22 @@ export async function getCurrentUser() {
   return session.user;
 }
 
-export async function requireUser() {
+export async function requireUser(options: { allowPasswordChange?: boolean } = {}) {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
+  if (user.mustChangePassword && !options.allowPasswordChange) redirect("/change-password");
+  return user;
+}
+
+export async function requireOwner(redirectTo = "/orders") {
+  const user = await requireUser();
+  if (user.role !== "OWNER") redirect(redirectTo);
+  return user;
+}
+
+export async function requirePermission(permission: EmployeePermission, redirectTo = "/orders/new") {
+  const user = await requireUser();
+  if (!hasPermission(user, permission)) redirect(redirectTo);
   return user;
 }
 

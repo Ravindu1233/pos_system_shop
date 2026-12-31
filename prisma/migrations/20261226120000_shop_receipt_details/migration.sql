@@ -1,0 +1,3 @@
+ALTER TABLE "Shop"
+ADD COLUMN "phone" VARCHAR(32),
+ADD COLUMN "receiptFooterMessage" VARCHAR(250);

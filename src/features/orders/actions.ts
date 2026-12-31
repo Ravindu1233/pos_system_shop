@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/prisma";
+import { hasPermission } from "@/lib/auth/permissions";
 
 const checkoutInput = z.object({
   customerName: z.string().trim().min(1).max(120),
@@ -12,6 +13,9 @@ const checkoutInput = z.object({
   paymentMethod: z.enum([PaymentMethod.CASH, PaymentMethod.CARD, PaymentMethod.BANK_TRANSFER]),
   receivedAmount: z.string().trim(),
   discountId: z.string(),
+  customDiscountType: z.string(),
+  customDiscountValue: z.string().trim(),
+  customDiscountReason: z.string().trim().max(200),
   offerId: z.string(),
   freeItemId: z.string(),
 });
@@ -43,10 +47,16 @@ export async function completeSale(_previousState: CheckoutState, formData: Form
     paymentMethod: formData.get("paymentMethod"),
     receivedAmount: formData.get("receivedAmount") ?? "",
     discountId: formData.get("discountId") ?? "",
+    customDiscountType: formData.get("customDiscountType") ?? "",
+    customDiscountValue: formData.get("customDiscountValue") ?? "",
+    customDiscountReason: formData.get("customDiscountReason") ?? "",
     offerId: formData.get("offerId") ?? "",
     freeItemId: formData.get("freeItemId") ?? "",
   });
   if (!parsed.success) return { error: "Check the customer and payment details." };
+  if (parsed.data.discountId === "CUSTOM" && !hasPermission(user, "sales.customDiscount")) {
+    return { error: "You don’t have permission to apply a custom discount." };
+  }
 
   let rawLines: unknown;
   try {
@@ -92,12 +102,15 @@ export async function completeSale(_previousState: CheckoutState, formData: Form
       if (!Number.isSafeInteger(subtotal) || subtotal <= 0) throw new CheckoutError("The sale total is invalid.");
       let discountAmount = 0;
       let offerDiscountAmount = 0;
+      let customDiscountType: "PERCENT" | "FIXED" | null = null;
+      let customDiscountValue: number | null = null;
+      let customDiscountAmount = 0;
       const offerDiscountByItem = new Map<string, number>();
       let discountConfig: { type: "PERCENT" | "FIXED"; value: number } | null = null;
       let eligibleItemIds = new Set<string>();
       let discountId: string | null = null;
       let offerId: string | null = null;
-      if (parsed.data.discountId) {
+      if (parsed.data.discountId && parsed.data.discountId !== "CUSTOM") {
         const discount = await tx.discount.findFirst({
           where: {
             id: parsed.data.discountId,
@@ -163,7 +176,26 @@ export async function completeSale(_previousState: CheckoutState, formData: Form
           ? Math.round(eligibleAfterOffer * discountConfig.value / 100)
           : Math.min(eligibleAfterOffer, discountConfig.value);
       }
-      const taxableSubtotal = Math.max(0, subtotal - offerDiscountAmount - discountAmount);
+      if (parsed.data.discountId === "CUSTOM") {
+        const type = parsed.data.customDiscountType;
+        const valueText = parsed.data.customDiscountValue;
+        const customDiscountBase = Math.max(0, subtotal - offerDiscountAmount - discountAmount);
+        if (!valueText || (type !== "PERCENT" && type !== "FIXED")) throw new CheckoutError("Enter a valid custom discount.");
+        if (type === "PERCENT") {
+          const percent = Number(valueText);
+          if (!Number.isInteger(percent) || percent < 0 || percent > 100) throw new CheckoutError("Custom percentage must be between 0 and 100.");
+          customDiscountType = "PERCENT";
+          customDiscountValue = percent;
+          customDiscountAmount = Math.round(customDiscountBase * percent / 100);
+        } else {
+          const fixedAmount = toMinorUnits(valueText, user.shop.currencyCode);
+          if (fixedAmount === null || fixedAmount > customDiscountBase) throw new CheckoutError("Custom discount cannot exceed the remaining sale subtotal.");
+          customDiscountType = "FIXED";
+          customDiscountValue = fixedAmount;
+          customDiscountAmount = fixedAmount;
+        }
+      }
+      const taxableSubtotal = Math.max(0, subtotal - offerDiscountAmount - discountAmount - customDiscountAmount);
       const taxRateBps = shop.taxEnabled ? shop.taxRateBps : 0;
       const taxAmount = Math.round(taxableSubtotal * taxRateBps / 10_000);
       const total = taxableSubtotal + taxAmount;
@@ -197,6 +229,10 @@ export async function completeSale(_previousState: CheckoutState, formData: Form
           subtotal,
           discountAmount,
           offerDiscountAmount,
+          customDiscountType,
+          customDiscountValue,
+          customDiscountAmount,
+          customDiscountReason: parsed.data.discountId === "CUSTOM" ? parsed.data.customDiscountReason || null : null,
           taxAmount,
           taxRateBps,
           discountId,

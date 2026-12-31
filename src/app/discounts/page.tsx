@@ -1,12 +1,12 @@
 import { AppShell } from "@/components/business/app-shell";
 import { DiscountsManager } from "@/features/discounts/discounts-manager";
-import { requireUser } from "@/lib/auth/session";
+import { requireOwner } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/prisma";
 
 export const instant = false;
 
 export default async function DiscountsPage() {
-  const user = await requireUser();
+  const user = await requireOwner();
   const [discounts, products, categories, offerCount] = await Promise.all([
     prisma.discount.findMany({
       where: { shopId: user.shopId },

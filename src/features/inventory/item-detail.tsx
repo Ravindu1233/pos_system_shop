@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 
-type Item = Prisma.ItemGetPayload<{ include: { category: { select: { name: true } } } }>;
+type Item = { id: string; name: string; sku: string; barcode: string | null; price: number; costPrice?: number; stock: number; reorderLevel: number; unit: string; category: { name: string } | null };
 type Movement = Prisma.StockMovementGetPayload<{ include: { user: { select: { name: true } }; order: { select: { orderNo: true } } } }>;
 
 function Icon({ name }: { name: string }) {
@@ -25,12 +25,12 @@ function money(amount: number, currencyCode: string) {
 function movementLabel(type: Movement["type"]) {
   const labels: Record<Movement["type"], string> = {
     INITIAL: "Opening stock", ORDER_APPROVED: "Order fulfilled", ORDER_CANCELLED: "Order cancelled",
-    ADJUST_IN: "Stock added", ADJUST_OUT: "Stock removed", SALE: "Sale", SALE_VOIDED: "Sale voided",
+    ADJUST_IN: "Stock added", ADJUST_OUT: "Stock removed", SALE: "Sale", SALE_RETURN: "Sale return", SALE_VOIDED: "Sale voided",
   };
   return labels[type];
 }
 
-export function InventoryItemDetail({ item, movements, currencyCode, owner }: { item: Item; movements: Movement[]; currencyCode: string; owner: boolean }) {
+export function InventoryItemDetail({ item, movements, currencyCode, owner, canViewCost }: { item: Item; movements: Movement[]; currencyCode: string; owner: boolean; canViewCost: boolean }) {
   const stockState = item.stock <= 0 ? "out" : item.stock <= item.reorderLevel ? "low" : "in";
   const status = stockState === "out" ? "Out of stock" : stockState === "low" ? "Low stock" : "In stock";
   return <>
@@ -38,7 +38,7 @@ export function InventoryItemDetail({ item, movements, currencyCode, owner }: { 
     <header className="page-header"><div><h1>{item.name}</h1><p>{item.category?.name ?? "Uncategorized"} · {item.sku}</p></div></header>
     <section className="item-detail-card">
       <div className="item-detail-intro"><span className="item-image detail-item-image"><Icon name="package" /></span><div><span className={`stock-badge stock-${stockState}`}><span />{status}</span><strong className="detail-stock-number">{item.stock} <small>{item.unit}</small></strong><p>Reorder when stock reaches {item.reorderLevel} {item.unit}</p></div></div>
-      <dl className="item-detail-grid"><div><dt>Selling price</dt><dd>{money(item.price, currencyCode)}</dd></div><div><dt>Cost price</dt><dd>{money(item.costPrice, currencyCode)}</dd></div><div><dt>Stock value</dt><dd>{money(item.costPrice * item.stock, currencyCode)}</dd></div><div><dt>Unit</dt><dd>{item.unit}</dd></div><div><dt>SKU</dt><dd>{item.sku}</dd></div><div><dt>Barcode</dt><dd>{item.barcode ?? "Not set"}</dd></div><div><dt>Category</dt><dd>{item.category?.name ?? "Uncategorized"}</dd></div></dl>
+      <dl className="item-detail-grid"><div><dt>Selling price</dt><dd>{money(item.price, currencyCode)}</dd></div>{canViewCost && item.costPrice !== undefined && <><div><dt>Cost price</dt><dd>{money(item.costPrice, currencyCode)}</dd></div><div><dt>Stock value</dt><dd>{money(item.costPrice * item.stock, currencyCode)}</dd></div></>}<div><dt>Unit</dt><dd>{item.unit}</dd></div><div><dt>SKU</dt><dd>{item.sku}</dd></div><div><dt>Barcode</dt><dd>{item.barcode ?? "Not set"}</dd></div><div><dt>Category</dt><dd>{item.category?.name ?? "Uncategorized"}</dd></div></dl>
       <div className="detail-stock-action"><Link href="/inventory" className="button-outline">{owner ? "Manage inventory" : "Back to inventory"}</Link></div>
     </section>
     <section className="movement-section" aria-labelledby="movement-heading"><div className="movement-heading"><div><h2 id="movement-heading">Stock movement history</h2><p>Recent stock receipts, sales, and adjustments for this item.</p></div><span>{movements.length}{movements.length === 100 ? "+" : ""} {movements.length === 1 ? "entry" : "entries"}</span></div>

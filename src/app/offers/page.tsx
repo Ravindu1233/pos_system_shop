@@ -1,12 +1,12 @@
 import { AppShell } from "@/components/business/app-shell";
 import { OffersManager } from "@/features/offers/offers-manager";
-import { requireUser } from "@/lib/auth/session";
+import { requireOwner } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/prisma";
 
 export const instant = false;
 
 export default async function OffersPage() {
-  const user = await requireUser();
+  const user = await requireOwner();
   const [offers, products, discountCount] = await Promise.all([
     prisma.offer.findMany({ where: { shopId: user.shopId }, orderBy: [{ isActive: "desc" }, { startsAt: "desc" }, { name: "asc" }] }),
     prisma.item.findMany({ where: { shopId: user.shopId, isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true, sku: true, price: true } }),

@@ -1,6 +1,7 @@
 import { AppShell } from "@/components/business/app-shell";
 import { Checkout } from "@/features/orders/checkout";
 import { requireUser } from "@/lib/auth/session";
+import { hasPermission } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/db/prisma";
 
 export const instant = false;
@@ -47,7 +48,7 @@ export default async function NewSalePage() {
 
   return (
     <AppShell user={{ name: user.name, role: user.role, shopName: user.shop.name }} year={new Date().getFullYear()} orderCreate>
-      <Checkout items={items} categories={categories} discounts={discounts} offers={offers} currencyCode={user.shop.currencyCode} taxEnabled={user.shop.taxEnabled} taxRateBps={user.shop.taxRateBps} />
+      <Checkout items={items} categories={categories} discounts={discounts} offers={offers} currencyCode={user.shop.currencyCode} taxEnabled={user.shop.taxEnabled} taxRateBps={user.shop.taxRateBps} canApplyCustomDiscount={hasPermission(user, "sales.customDiscount")} />
     </AppShell>
   );
 }

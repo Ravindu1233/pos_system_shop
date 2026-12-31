@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/prisma";
+import { hasPermission } from "@/lib/auth/permissions";
 
 const itemSchema = z.object({
   name: z.string().trim().min(2).max(120),
@@ -19,6 +20,16 @@ const itemSchema = z.object({
 });
 
 export type CreateItemState = { error?: string; success?: string } | null;
+
+function normalizeCategoryName(name: string) {
+  return name.trim().replace(/\s+/gu, " ");
+}
+
+function categoryNameKey(name: string) {
+  return normalizeCategoryName(name).toLowerCase();
+}
+
+const categoryNameSchema = z.string().transform(normalizeCategoryName).pipe(z.string().min(2).max(60));
 
 function toMinorUnits(value: string, currencyCode: string) {
   const amount = Number(value);
@@ -43,14 +54,15 @@ export async function createItem(
   formData: FormData,
 ): Promise<CreateItemState> {
   const user = await requireUser();
-  if (user.role !== "OWNER") return { error: "Only the shop owner can add products." };
+  if (!hasPermission(user, "inventory.add")) return { error: "You don’t have permission to add products." };
+  const canViewCost = hasPermission(user, "inventory.viewCost");
 
   const parsed = itemSchema.safeParse({
     name: formData.get("name"),
     sku: formData.get("sku"),
     barcode: formData.get("barcode") ?? "",
     price: formData.get("price"),
-    costPrice: formData.get("costPrice") || "0",
+    costPrice: canViewCost ? formData.get("costPrice") || "0" : "0",
     stock: formData.get("stock"),
     reorderLevel: formData.get("reorderLevel"),
     unit: formData.get("unit"),
@@ -126,20 +138,27 @@ export async function createCategory(
   formData: FormData,
 ): Promise<CreateItemState> {
   const user = await requireUser();
-  if (user.role !== "OWNER") return { error: "Only the shop owner can manage categories." };
+  if (!hasPermission(user, "categories.manage")) return { error: "You don’t have permission to manage categories." };
 
-  const parsed = z.string().trim().min(2).max(60).safeParse(formData.get("name"));
+  const parsed = categoryNameSchema.safeParse(formData.get("name"));
   if (!parsed.success) return { error: "Enter a category name between 2 and 60 characters." };
 
   try {
-    await prisma.category.create({ data: { shopId: user.shopId, name: parsed.data } });
+    const duplicate = await prisma.$transaction(async (tx) => {
+      const existing = await tx.category.findMany({ where: { shopId: user.shopId }, select: { name: true } });
+      if (existing.some((category) => categoryNameKey(category.name) === categoryNameKey(parsed.data))) return true;
+      await tx.category.create({ data: { shopId: user.shopId, name: parsed.data } });
+      return false;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    if (duplicate) return { error: "That category name already exists. Names ignore case and extra spaces." };
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      return { error: "That category already exists in this shop." };
+    if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2002" || error.code === "P2034")) {
+      return { error: "That category name already exists. Names ignore case and extra spaces." };
     }
     throw error;
   }
 
+  revalidatePath("/categories");
   revalidatePath("/inventory");
   return { success: "Category added." };
 }
@@ -149,7 +168,8 @@ export async function updateItem(
   formData: FormData,
 ): Promise<CreateItemState> {
   const user = await requireUser();
-  if (user.role !== "OWNER") return { error: "Only the shop owner can edit products." };
+  if (!hasPermission(user, "inventory.edit")) return { error: "You don’t have permission to edit products." };
+  const canViewCost = hasPermission(user, "inventory.viewCost");
 
   const itemId = z.string().cuid().safeParse(formData.get("itemId"));
   const parsed = itemSchema.safeParse({
@@ -157,7 +177,7 @@ export async function updateItem(
     sku: formData.get("sku"),
     barcode: formData.get("barcode") ?? "",
     price: formData.get("price"),
-    costPrice: formData.get("costPrice") || "0",
+    costPrice: canViewCost ? formData.get("costPrice") || "0" : "0",
     stock: 0,
     reorderLevel: formData.get("reorderLevel"),
     unit: formData.get("unit"),
@@ -166,8 +186,8 @@ export async function updateItem(
   if (!itemId.success || !parsed.success) return { error: "Check the product details and try again." };
 
   const price = toMinorUnits(parsed.data.price, user.shop.currencyCode);
-  const costPrice = toMinorUnits(parsed.data.costPrice, user.shop.currencyCode);
-  if (price === null || price <= 0 || costPrice === null) {
+  const costPrice = canViewCost ? toMinorUnits(parsed.data.costPrice, user.shop.currencyCode) : null;
+  if (price === null || price <= 0 || (canViewCost && costPrice === null)) {
     return { error: `Enter valid prices using ${user.shop.currencyCode} decimal places.` };
   }
 
@@ -187,7 +207,7 @@ export async function updateItem(
           sku: parsed.data.sku,
           barcode: parsed.data.barcode || null,
           price,
-          costPrice,
+          ...(canViewCost && costPrice !== null ? { costPrice } : {}),
           reorderLevel: parsed.data.reorderLevel,
           unit: parsed.data.unit,
         },
@@ -214,7 +234,7 @@ export async function adjustStock(
   formData: FormData,
 ): Promise<CreateItemState> {
   const user = await requireUser();
-  if (user.role !== "OWNER") return { error: "Only the shop owner can adjust stock." };
+  if (!hasPermission(user, "inventory.edit")) return { error: "You don’t have permission to adjust stock." };
   const input = z.object({
     itemId: z.string().cuid(),
     direction: z.enum(["IN", "OUT"]),
@@ -269,7 +289,7 @@ export async function archiveItem(
   formData: FormData,
 ): Promise<CreateItemState> {
   const user = await requireUser();
-  if (user.role !== "OWNER") return { error: "Only the shop owner can archive products." };
+  if (!hasPermission(user, "inventory.delete")) return { error: "You don’t have permission to archive products." };
   const itemId = z.string().cuid().safeParse(formData.get("itemId"));
   if (!itemId.success) return { error: "Invalid product." };
 
@@ -289,20 +309,31 @@ export async function renameCategory(
   formData: FormData,
 ): Promise<CreateItemState> {
   const user = await requireUser();
-  if (user.role !== "OWNER") return { error: "Only the shop owner can manage categories." };
-  const parsed = z.object({ id: z.string().cuid(), name: z.string().trim().min(2).max(60) }).safeParse({
+  if (!hasPermission(user, "categories.manage")) return { error: "You don’t have permission to manage categories." };
+  const parsed = z.object({ id: z.string().cuid(), name: categoryNameSchema }).safeParse({
     id: formData.get("categoryId"),
     name: formData.get("name"),
   });
   if (!parsed.success) return { error: "Enter a category name between 2 and 60 characters." };
   try {
-    const updated = await prisma.category.updateMany({
-      where: { id: parsed.data.id, shopId: user.shopId },
-      data: { name: parsed.data.name },
-    });
-    if (!updated.count) return { error: "This category is no longer available." };
+    const result = await prisma.$transaction(async (tx) => {
+      const current = await tx.category.findFirst({
+        where: { id: parsed.data.id, shopId: user.shopId },
+        select: { id: true },
+      });
+      if (!current) return "NOT_FOUND" as const;
+      const existing = await tx.category.findMany({ where: { shopId: user.shopId }, select: { id: true, name: true } });
+      if (existing.some((category) => category.id !== current.id && categoryNameKey(category.name) === categoryNameKey(parsed.data.name))) return "DUPLICATE" as const;
+      const updated = await tx.category.updateMany({
+        where: { id: current.id, shopId: user.shopId },
+        data: { name: parsed.data.name },
+      });
+      return updated.count ? "UPDATED" as const : "NOT_FOUND" as const;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    if (result === "NOT_FOUND") return { error: "This category is no longer available." };
+    if (result === "DUPLICATE") return { error: "That category name already exists. Names ignore case and extra spaces." };
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return { error: "That category already exists in this shop." };
+    if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2002" || error.code === "P2034")) return { error: "That category name already exists. Names ignore case and extra spaces." };
     throw error;
   }
   revalidatePath("/categories");
@@ -315,7 +346,7 @@ export async function removeCategory(
   formData: FormData,
 ): Promise<CreateItemState> {
   const user = await requireUser();
-  if (user.role !== "OWNER") return { error: "Only the shop owner can manage categories." };
+  if (!hasPermission(user, "categories.manage")) return { error: "You don’t have permission to manage categories." };
   const categoryId = z.string().cuid().safeParse(formData.get("categoryId"));
   if (!categoryId.success) return { error: "Invalid category." };
 
